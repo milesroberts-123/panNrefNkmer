@@ -101,7 +101,7 @@ set-resources:
     prejoin_nofilt:
         slurm_partition: "savio4_htc"
         slurm_qos: "moilab_htc4_normal"
-        runtime: "1440m"
+        runtime: "360m"
     prejoin_kraken:
         slurm_partition: "savio4_htc"
         slurm_qos: "moilab_htc4_normal"
@@ -127,7 +127,7 @@ set-resources:
     subset_kmer_table:
         runtime: 180
     subset_kmer_table_nofilt:
-        runtime: 1440
+        runtime: 720
     subset_kmer_distances_nofilt:
         cpus_per_task: 1
         slurm_partition: "savio3_xlmem"
