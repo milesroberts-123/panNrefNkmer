@@ -219,18 +219,15 @@ rule kmer_distances_nofilt:
     input:
         "results/nofilt/paste/{species}.txt.gz"
     output:
-        dist="results/nofilt/kmer_distances/{species}_dist.txt",
-        cumsum="results/nofilt/kmer_distances/{species}_cumsum.txt"
+        dist="results/nofilt/kmer_distances/{species}_dist.txt"
     conda:
         "../envs/cbf.yaml"
     shell:
         """
-        python scripts/kmer_distances.py --no-normalize --input {input} --prefix $(echo {output.dist} | sed 's:_dist.txt::g') --threads {threads} --ignore-first --cumsum-chunk 10000 --seperator $'\t'
+        python scripts/kmer_distances.py --input {input} --prefix $(echo {output} | sed 's:_dist.txt::g') --threads {threads} --ignore-first --seperator $'\t'
         """
 
-rule cumsum_all:
-    input:
-        expand("results/nofilt/kmer_distances/{species}_cumsum.txt", species = reads["Species"].unique()) 
+
 rule batch_per_species_nofilt:
     input:
         "results/nofilt/paste/{species}.txt.gz",

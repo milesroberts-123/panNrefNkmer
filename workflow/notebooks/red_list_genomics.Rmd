@@ -471,6 +471,10 @@ ggsave(paste0("../../results/by-date/", today, "/new_vs_old_bray_curtis.pdf"), w
 
 ## cumulative sums, per species
 
+Legacy: the `--cumsum-chunk` option of `kmer_distances.py` was removed, so no
+new `*_cumsum_total.txt` files are produced. This chunk reads the files that
+already exist on disk and will break if they are deleted.
+
 ```{r}
 
 kmer_cumsum_total <- list.files("../results/nofilt/kmer_distances", pattern = "cumsum_total.txt", full.names = T)
