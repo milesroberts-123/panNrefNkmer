@@ -35,7 +35,7 @@ rule kmc:
         kmc_tools -t{threads} transform results/kmc_db_{wildcards.ID} sort results/sorted_kmc_db_{wildcards.ID}
 
         # dump all k-mers to text file
-        kmc_tools -t{threads} transform results/sorted_kmc_db_{wildcards.ID} dump {output.counts}
+        kmc_tools -t{threads} transform results/sorted_kmc_db_{wildcards.ID} dump -s {output.counts}
 
         # delete tmp directories
         rm -r tmp_kmc_{wildcards.ID}
@@ -140,7 +140,7 @@ rule dump_combined_kmers:
     shell:
         """
         # dump all k-mers to text file
-        kmc_tools transform results/kmc_combine_dbs/{wildcards.species} dump {output}
+        kmc_tools transform results/kmc_combine_dbs/{wildcards.species} dump -s {output}
         """
 
 rule prejoin:

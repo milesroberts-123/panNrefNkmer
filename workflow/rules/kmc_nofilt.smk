@@ -48,7 +48,7 @@ rule kmc_nofilt:
 
         kmc_tools -t{threads} transform results/nofilt/kmc_db_{wildcards.ID} sort results/nofilt/sorted_kmc_db_{wildcards.ID}
 
-        kmc_tools -t{threads} transform results/nofilt/sorted_kmc_db_{wildcards.ID} dump {output.counts}
+        kmc_tools -t{threads} transform results/nofilt/sorted_kmc_db_{wildcards.ID} dump -s {output.counts}
 
         rm -r tmp_kmc_nofilt_{wildcards.ID}
         """
@@ -90,7 +90,7 @@ rule dump_combined_kmers_nofilt:
         "../envs/kmc.yaml"
     shell:
         """
-        kmc_tools transform results/nofilt/kmc_combine_dbs/{wildcards.species} dump {output}
+        kmc_tools transform results/nofilt/kmc_combine_dbs/{wildcards.species} dump -s {output}
         """
 
 

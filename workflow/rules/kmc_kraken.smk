@@ -27,7 +27,7 @@ rule kmc_kraken:
 
         kmc_tools -t{threads} transform results/kraken/kmc_db_{wildcards.ID} sort results/kraken/sorted_kmc_db_{wildcards.ID}
 
-        kmc_tools -t{threads} transform results/kraken/sorted_kmc_db_{wildcards.ID} dump {output.counts}
+        kmc_tools -t{threads} transform results/kraken/sorted_kmc_db_{wildcards.ID} dump -s {output.counts}
 
         rm -r tmp_kmc_kraken_{wildcards.ID}
         """
@@ -69,7 +69,7 @@ rule dump_combined_kmers_kraken:
         "../envs/kmc.yaml"
     shell:
         """
-        kmc_tools transform results/kraken/kmc_combine_dbs/{wildcards.species} dump {output}
+        kmc_tools transform results/kraken/kmc_combine_dbs/{wildcards.species} dump -s {output}
         """
 
 
