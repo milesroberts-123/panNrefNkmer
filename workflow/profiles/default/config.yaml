@@ -81,7 +81,7 @@ set-resources:
         runtime: "120m"
         cpus_per_task: 8
     kmc_combine_dbs_nofilt:
-        runtime: "480m"
+        runtime: "1440m"
         slurm_partition: "savio3_xlmem"
         slurm_nodes: 1
         slurm_mem: "str(int(min(max(2*input.size_mb/1024, 10), 1000))) + 'G'"
@@ -110,7 +110,7 @@ set-resources:
         runtime: "int(min(max(input.size_mb/(1024*5), 30), 1440))"
     paste_nofilt:
         cpus_per_task: 4
-        runtime: "int(min(max(input.size_mb/(1024*0.25), 60), 1440))"
+        runtime: "int(min(max(input.size_mb/(1024*0.25), 60), 4320))"
     paste_nofilt_group:
         runtime: "int(min(max(input.size_mb/(1024*0.25), 60), 1440))"
     paste_kraken:
