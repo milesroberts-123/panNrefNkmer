@@ -16,6 +16,9 @@
 **.html
 **.json
 **.tsv
+# sample sheets are copied from Savio for provenance; the working copies in
+# config/ stay untracked because they are regenerated there
+!config/sheets/*.tsv
 workflow/archives
 **/*RR*
 **/contam_genomes
