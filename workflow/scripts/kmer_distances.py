@@ -159,7 +159,7 @@ def ewens_theta_from_total(N, k_total):
 
 def run_spectrum(input, spectrum_out, depth_totals, genome_size, depth_grid,
                  count_grid, seed, subset_rows_count, union_rows, chunk_size,
-                 print_freq):
+                 print_freq, seperator=" "):
     """Spectrum mode: incidence spectra with depth standardization and count
     thresholds, plus rarefaction and Ewens comparison curves.
 
@@ -167,24 +167,37 @@ def run_spectrum(input, spectrum_out, depth_totals, genome_size, depth_grid,
     depth_totals (computed over this same table), scaled by the ratio of
     union-table rows to subset-table rows; the thinning probability for a
     target depth d (in units of genome_size) is p_j = min(1, d*G/D_j).
+
+    When the input is the full k-mer table, pass neither ``subset_rows_count``
+    nor ``union_rows``: the sums are then already full-table sums, so no scaling
+    is applied and the table is never pre-counted (the row count is taken from
+    the streaming pass instead).
     """
     print("Spectrum mode: computing k-mer incidence spectra...")
 
     if depth_totals is None:
         raise click.ClickException("--spectrum-out requires --depth-totals (per-sample sums from a distance run over the same table).")
 
-    rows_subset = subset_rows_count if subset_rows_count is not None else count_lines(input)
-    union = union_rows if union_rows is not None else rows_subset
-    print(f"Subset table rows: {rows_subset}; union rows: {union}")
+    full_table = subset_rows_count is None and union_rows is None
+    if full_table:
+        # The table is the full k-mer table, so depth_totals are already
+        # full-table sums: no scaling, and no extra pass to count rows.
+        rows_subset = None
+        union = None
+        print("Full-table mode: using depth totals as-is (no subset scaling).")
+    else:
+        rows_subset = subset_rows_count if subset_rows_count is not None else count_lines(input)
+        union = union_rows if union_rows is not None else rows_subset
+        print(f"Subset table rows: {rows_subset}; union rows: {union}")
 
     col_sums = np.array([float(v) for v in open(depth_totals).read().strip().split(",")])
-    depth = col_sums * (union / float(rows_subset))
+    depth = col_sums if full_table else col_sums * (union / float(rows_subset))
 
     # sanity + layout: match the sums length against the table's column count
     # to auto-detect whether column 0 is a k-mer string column (paste tables)
     # or a sample column (subset tables, which have the k-mer column stripped)
     with open_text(input) as x:
-        header_cols = len(x.readline().rstrip("\n").split())
+        header_cols = len(x.readline().rstrip("\n").split(seperator))
     N = len(col_sums)
     if N == header_cols - 1:
         first_sample_col = 1
@@ -220,7 +233,7 @@ def run_spectrum(input, spectrum_out, depth_totals, genome_size, depth_grid,
 
     rng = np.random.default_rng(seed)
     chunk_tracker = 0
-    reader = pd.read_csv(input, sep=" ", header=None, chunksize=chunk_size,
+    reader = pd.read_csv(input, sep=seperator, header=None, chunksize=chunk_size,
                          usecols=list(range(first_sample_col, first_sample_col + N)), dtype=np.float64)
     h0_total = 0
     rows_seen = 0
@@ -305,7 +318,7 @@ def run_spectrum(input, spectrum_out, depth_totals, genome_size, depth_grid,
     with open(info_path, "w") as dst:
         dst.write(f"N {N}\n")
         dst.write(f"table_rows {rows_seen}\n")
-        dst.write("union_rows " + str(union_rows) + "\n")
+        dst.write("union_rows " + str(rows_seen if full_table else union) + "\n")
         dst.write(f"genome_size {genome_size}\n")
         dst.write("k_total " + str(k_total) + "\n")
         dst.write("h0_frac " + str(h0 / float(rows_seen)) + "\n")
@@ -364,6 +377,7 @@ def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_co
             union_rows=union_rows,
             chunk_size=chunk_size,
             print_freq=print_freq,
+            seperator=seperator,
         )
         return
 

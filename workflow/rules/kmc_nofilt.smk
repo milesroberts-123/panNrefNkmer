@@ -176,9 +176,11 @@ rule subset_kmer_distances_nofilt:
 
 # K-mer incidence spectra (tier 2): h(k) at each depth standardization point and
 # count threshold, plus the sampling-based rarefaction curve and the neutral
-# (Ewens) comparison curve, from the minhash-subset table. The reference .fai
-# comes from the jules reference_genome_path directory; the paste table gives
-# the union size used to scale the per-sample depth estimates. The
+# (Ewens) comparison curve, from the full k-mer table (the same paste table and
+# per-sample sums that kmer_distances_nofilt uses, so both analyses cover the
+# same rows). The reference .fai comes from the jules reference_genome_path
+# directory. Because the table is full, no subset scaling is applied: the depth
+# totals are used as-is and the row count comes from the streaming pass. The
 # c-thresholded and d>0 incidence files are produced as byproducts of the
 # tracked outputs (all from one script run).
 SPECTRUM_DEPTHS = [0, 0.5, 1, 2, 5, 10]
@@ -191,9 +193,8 @@ def spectrum_depth_labels():
 
 rule kmer_spectrum_nofilt:
     input:
-        table="results/nofilt/subset/kmer_tables/{species}.txt",
-        sums="results/nofilt/subset/kmer_distances/{species}_sums.txt",
-        paste="results/nofilt/paste/{species}.txt.gz",
+        table="results/nofilt/paste/{species}.txt.gz",
+        sums="results/nofilt/kmer_distances/{species}_sums.txt",
         fai=lambda wc: os.path.join(config["reference_genome_path"], wc.species, wc.species + ".fasta.fai"),
     output:
         info="results/nofilt/spectrum/{species}_spectrum_info.txt",
@@ -207,11 +208,7 @@ rule kmer_spectrum_nofilt:
         "../envs/cbf.yaml"
     shell:
         """
-        UNION_ROWS=$(zcat {input.paste} | wc -l)
-
-        TABLE_ROWS=$(wc -l < {input.table})
-
-        python scripts/kmer_distances.py --input {input.table} --prefix {params.prefix} --spectrum-out {params.prefix} --depth-totals {input.sums} --genome-size $(awk '{{s+=$2}} END{{print s}}' {input.fai}) --depth-grid {params.depth_grid} --count-grid {params.count_grid} --subset-rows-count $TABLE_ROWS --union-rows $UNION_ROWS --chunk-size 20000 --print-freq 200 --threads {threads}
+        python scripts/kmer_distances.py --input {input.table} --prefix {params.prefix} --spectrum-out {params.prefix} --depth-totals {input.sums} --genome-size $(awk '{{s+=$2}} END{{print s}}' {input.fai}) --depth-grid {params.depth_grid} --count-grid {params.count_grid} --seperator $'\t' --chunk-size 20000 --print-freq 200 --threads {threads}
         """
 
 
@@ -219,12 +216,15 @@ rule kmer_distances_nofilt:
     input:
         "results/nofilt/paste/{species}.txt.gz"
     output:
-        dist="results/nofilt/kmer_distances/{species}_dist.txt"
+        dist="results/nofilt/kmer_distances/{species}_dist.txt",
+        # the per-sample sums are needed by kmer_spectrum_nofilt, which runs on
+        # this same full table; declare them so the DAG can produce them
+        sums="results/nofilt/kmer_distances/{species}_sums.txt"
     conda:
         "../envs/cbf.yaml"
     shell:
         """
-        python scripts/kmer_distances.py --input {input} --prefix $(echo {output} | sed 's:_dist.txt::g') --threads {threads} --ignore-first --seperator $'\t'
+        python scripts/kmer_distances.py --input {input} --prefix $(echo {output.dist} | sed 's:_dist.txt::g') --threads {threads} --ignore-first --seperator $'\t'
         """
 
 

@@ -30,3 +30,7 @@ workflow/archives
 **/jules_ref_genomes
 **/tmp_kmc_*
 **/reference_genomes
+
+# python bytecode
+__pycache__/
+**.pyc
