@@ -1,8 +1,9 @@
 # K-mer rarefaction across individuals: math reference
 
 This note documents the mathematics behind the k-mer incidence-spectrum
-outputs ("tier 2"), produced by `kmer_distances.py --spectrum-out` (see
-`workflow/rules/kmc_nofilt.smk`, rule `kmer_spectrum_nofilt`) and analyzed in
+outputs ("tier 2"), produced by `kmer_distances.py --spectrum-with-distances`
+inside the distance pass (see `workflow/rules/kmc_nofilt.smk`, rule
+`kmer_distances_nofilt`) and analyzed in
 `workflow/notebooks/red_list_genomics.Rmd` ("k-mer incidence spectra" section).
 
 The goal: a k-mer accumulation curve that can be compared **across species**,
@@ -351,7 +352,7 @@ expected-redundancy correction $\hat\theta/\langle \text{cluster size} \rangle$
 
 ## 6. Outputs produced per species
 
-All under `results/nofilt/spectrum/` (rule `kmer_spectrum_nofilt`):
+All under `results/nofilt/spectrum/` (written by rule `kmer_distances_nofilt`):
 
 | file | content |
 |---|---|

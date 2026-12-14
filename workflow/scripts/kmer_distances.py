@@ -157,6 +157,177 @@ def ewens_theta_from_total(N, k_total):
     return k_total / H
 
 
+def spectrum_init(N, depth_grid, count_grid):
+    """Allocate one zeroed incidence histogram per (depth, count-threshold).
+
+    ``hists[d]`` is the plain presence spectrum (c=1); ``hists[(d, c)]`` is the
+    spectrum of k-mers reaching at least ``c`` counts after thinning to depth
+    ``d``. All histograms have N+1 bins so that index k is the k-th bin.
+    """
+    ks_max = N + 1
+    hists = {}
+    for d in depth_grid:
+        key = fmt_num(d)
+        hists[key] = np.zeros(ks_max, dtype=np.int64)
+        for c in count_grid:
+            if c == 1:
+                continue
+            hists[(key, c)] = np.zeros(ks_max, dtype=np.int64)
+    return hists
+
+
+def spectrum_accumulate(vals, depth, genome_size, depth_grid, count_grid, rng, hists):
+    """Add one chunk of count cells to the incidence histograms in place.
+
+    ``hists`` is mutated; the return value is the number of rows in this chunk
+    that are present in no sample before thinning (the h0 count). Columns whose
+    thinning probability is already 1 are copied rather than drawn from, so the
+    binomial (and the RNG stream) is only consumed where thinning can change a
+    count.
+    """
+    ks_max = next(iter(hists.values())).size
+    thinned = {}
+    for d in sorted(depth_grid):
+        if d == 0:
+            continue
+        p = np.clip(d * genome_size / depth, 0.0, 1.0)
+        if np.all(p >= 1.0):
+            thinned[d] = vals.astype(np.int64)
+            continue
+        out = np.empty(vals.shape, dtype=np.int64)
+        saturated = p >= 1.0
+        out[:, saturated] = vals[:, saturated].astype(np.int64)
+        drawing = ~saturated
+        if drawing.any():
+            out[:, drawing] = rng.binomial(
+                vals[:, drawing].astype(np.int64), p[drawing][None, :]
+            )
+        thinned[d] = out
+
+    h0 = 0
+    for d in depth_grid:
+        base = vals if d == 0 else thinned[d]
+        key = fmt_num(d)
+        k = (base > 0).sum(axis=1)
+        if d == 0:
+            h0 += int((k == 0).sum())
+        hists[key] += np.bincount(k, minlength=ks_max)[:ks_max]
+        for c in count_grid:
+            if c == 1:
+                continue
+            kc = (base >= c).sum(axis=1)
+            hists[(key, c)] += np.bincount(kc, minlength=ks_max)[:ks_max]
+    return h0
+
+
+def spectrum_finalize(spectrum_out, hists, N, rows_seen, h0, depth, genome_size,
+                      depth_grid, count_grid, seed, chunk_size, union_rows):
+    """Write incidence spectra, rarefaction/Ewens curves and the summary info."""
+    ks_max = N + 1
+    if fmt_num(0.0) not in hists:
+        raise ValueError("depth grid must include 0 (the unthinned spectrum).")
+
+    for d in depth_grid:
+        key = fmt_num(d)
+        out_path = spectrum_out + "_incidence_d" + key + ".txt"
+        with open(out_path, "w") as dst:
+            for k in range(1, ks_max):
+                dst.write(f"{k},{hists[key][k]}\n")
+        print(f"Wrote incidence spectrum to {out_path}")
+        for c in count_grid:
+            if c == 1:
+                continue
+            out_path = spectrum_out + "_incidence_d" + key + "_c" + str(c) + ".txt"
+            with open(out_path, "w") as dst:
+                for k in range(1, ks_max):
+                    dst.write(f"{k},{hists[(key, c)][k]}\n")
+            print(f"Wrote c-thresholded incidence spectrum to {out_path}")
+
+    k_total = int(hists[fmt_num(0.0)][1:].sum())
+    if k_total == 0:
+        raise ValueError("No k-mer is present in any sample; check the input table.")
+
+    # rarefaction (empirical) + neutral Ewens comparison from the unthinned
+    # presence spectrum
+    U_points = rarefy_disjointprob(N, M_GRID, hists[fmt_num(0.0)])
+    U1 = U_points[0][1]
+    if U1 <= 0:
+        raise ValueError("U(1) is zero; all sample columns are empty?")
+    u_emp = [(m, U / U1) for m, U in U_points]
+    z_emp, r2_emp = fit_power_law([m for m, _ in u_emp if m >= 2], [u for m, u in u_emp if m >= 2])
+
+    theta = ewens_theta_from_total(N, k_total)
+    theo_h = np.zeros(ks_max, dtype=np.float64)
+    for i in range(1, N + 1):
+        theo_h[i] = theta / i
+    theo_points = rarefy_disjointprob(N, M_GRID, theo_h)
+    theo1 = theo_points[0][1]
+    u_theo = [(m, U / theo1) for m, U in theo_points]
+    z_theo, r2_theo = fit_power_law([m for m, _ in u_theo if m >= 2], [u for m, u in u_theo if m >= 2])
+
+    rare_path = spectrum_out + "_rarefaction.txt"
+    with open(rare_path, "w") as dst:
+        for (m, ue), (_, ut) in zip(u_emp, u_theo):
+            dst.write(f"{m},{ue},{ut}\n")
+    print(f"Wrote rarefaction and Ewens comparison curves to {rare_path}")
+
+    info_path = spectrum_out + "_spectrum_info.txt"
+    with open(info_path, "w") as dst:
+        dst.write(f"N {N}\n")
+        dst.write(f"table_rows {rows_seen}\n")
+        dst.write("union_rows " + str(rows_seen if union_rows is None else union_rows) + "\n")
+        dst.write(f"genome_size {genome_size}\n")
+        dst.write("k_total " + str(k_total) + "\n")
+        dst.write("h0_frac " + str(h0 / float(rows_seen)) + "\n")
+        dst.write("depth_grid " + ",".join(fmt_num(d) for d in depth_grid) + "\n")
+        dst.write("count_grid " + ",".join(str(c) for c in count_grid) + "\n")
+        dst.write("seed " + str(seed) + "\n")
+        dst.write("theta " + str(theta) + "\n")
+        dst.write("z_empirical " + str(z_emp) + "\n")
+        dst.write("z_empirical_r2 " + str(r2_emp) + "\n")
+        dst.write("u_empirical_last " + str(u_emp[-1][1]) + "\n")
+        dst.write("u_empirical_last_m " + str(u_emp[-1][0]) + "\n")
+        dst.write("z_theoretical " + str(z_theo) + "\n")
+        dst.write("z_theoretical_r2 " + str(r2_theo) + "\n")
+        dst.write("chunk_size " + str(chunk_size) + "\n")
+        dst.write("per_sample_depth " + ",".join(repr(float(v)) for v in depth) + "\n")
+    print(f"Wrote spectrum summary to {info_path}")
+
+
+def batched(iterable, size):
+    """Yield lists of at most ``size`` items from an iterator.
+
+    Used to bound peak memory when parallel results are aggregated: joblib
+    collects every task's return value, so feeding it the whole table would
+    hold one samples x samples matrix per chunk at once.
+    """
+    batch = []
+    for item in iterable:
+        batch.append(item)
+        if len(batch) >= size:
+            yield batch
+            batch = []
+    if batch:
+        yield batch
+
+
+def process_chunk_with_spectrum(values, col_sums, depth, genome_size, depth_grid,
+                                count_grid, seed, chunk_index):
+    """Distance partials plus this chunk's incidence histograms.
+
+    The spectrum is accumulated from the same cells the distance pass reads, so
+    no second pass over the table is needed. Each chunk draws from its own
+    seeded RNG stream (seed + chunk index) to stay deterministic regardless of
+    thread scheduling.
+    """
+    rng = np.random.default_rng(seed + chunk_index)
+    hists = spectrum_init(len(col_sums), depth_grid, count_grid)
+    h0 = spectrum_accumulate(values, depth, genome_size, depth_grid, count_grid,
+                             rng, hists)
+    bc, dot, sq = process_chunk(values, col_sums)
+    return bc, dot, sq, hists, h0, values.shape[0]
+
+
 def run_spectrum(input, spectrum_out, depth_totals, genome_size, depth_grid,
                  count_grid, seed, subset_rows_count, union_rows, chunk_size,
                  print_freq, seperator=" "):
@@ -221,15 +392,7 @@ def run_spectrum(input, spectrum_out, depth_totals, genome_size, depth_grid,
 
     # one histogram per (depth, count-threshold) pair; hists[d] is the c=1
     # (plain presence) spectrum, written to its own file
-    ks_max = N + 1
-    hists = {}
-    for d in depth_grid:
-        key = fmt_num(d)
-        hists[key] = np.zeros(ks_max, dtype=np.int64)
-        for c in count_grid:
-            if c == 1:
-                continue
-            hists[(key, c)] = np.zeros(ks_max, dtype=np.int64)
+    hists = spectrum_init(N, depth_grid, count_grid)
 
     rng = np.random.default_rng(seed)
     chunk_tracker = 0
@@ -239,28 +402,8 @@ def run_spectrum(input, spectrum_out, depth_totals, genome_size, depth_grid,
     rows_seen = 0
     for chunk in reader:
         vals = np.nan_to_num(chunk.values, nan=0.0)
-        # only draw thinning variates for d > 0, in sorted order so the
-        # seeded stream is deterministic for a given grid
-        thinned = {}
-        for d in sorted(depth_grid):
-            if d == 0:
-                continue
-            p = np.clip(d * genome_size / depth, 0.0, 1.0)
-            if np.all(p >= 1.0):
-                thinned[d] = vals.astype(np.int64)
-            else:
-                thinned[d] = rng.binomial(vals.astype(np.int64), p[None, :] * np.ones((vals.shape[0], 1)))
-        for d in depth_grid:
-            base = vals if d == 0 else thinned[d]
-            key = fmt_num(d)
-            k = (base > 0).sum(axis=1)
-            h0_total += int((k == 0).sum())
-            hists[key] += np.bincount(k, minlength=ks_max)[:ks_max]
-            for c in count_grid:
-                if c == 1:
-                    continue
-                kc = (base >= c).sum(axis=1)
-                hists[(key, c)] += np.bincount(kc, minlength=ks_max)[:ks_max]
+        h0_total += spectrum_accumulate(vals, depth, genome_size, depth_grid,
+                                       count_grid, rng, hists)
         rows_seen += vals.shape[0]
         chunk_tracker += 1
         if chunk_tracker % print_freq == 0:
@@ -269,72 +412,9 @@ def run_spectrum(input, spectrum_out, depth_totals, genome_size, depth_grid,
     if rows_seen == 0:
         raise ValueError(f"Input file {input} is empty")
 
-    for d in depth_grid:
-        key = fmt_num(d)
-        out_path = spectrum_out + "_incidence_d" + key + ".txt"
-        with open(out_path, "w") as dst:
-            for k in range(1, ks_max):
-                dst.write(f"{k},{hists[key][k]}\n")
-        print(f"Wrote incidence spectrum to {out_path}")
-        for c in count_grid:
-            if c == 1:
-                continue
-            out_path = spectrum_out + "_incidence_d" + key + "_c" + str(c) + ".txt"
-            with open(out_path, "w") as dst:
-                for k in range(1, ks_max):
-                    dst.write(f"{k},{hists[(key, c)][k]}\n")
-            print(f"Wrote c-thresholded incidence spectrum to {out_path}")
-
-    k_total = int(hists[fmt_num(0.0)][1:].sum())
-    if k_total == 0:
-        raise ValueError("No k-mer is present in any sample; check the input table.")
-
-    # rarefaction (empirical) + neutral Ewens comparison from the unthinned
-    # presence spectrum
-    h0 = hists[fmt_num(0.0)][0]
-    U_points = rarefy_disjointprob(N, M_GRID, hists[fmt_num(0.0)])
-    U1 = U_points[0][1]
-    if U1 <= 0:
-        raise ValueError("U(1) is zero; all sample columns are empty?")
-    u_emp = [(m, U / U1) for m, U in U_points]
-    z_emp, r2_emp = fit_power_law([m for m, _ in u_emp if m >= 2], [u for m, u in u_emp if m >= 2])
-
-    theta = ewens_theta_from_total(N, k_total)
-    theo_h = np.zeros(ks_max, dtype=np.float64)
-    for i in range(1, N + 1):
-        theo_h[i] = theta / i
-    theo_points = rarefy_disjointprob(N, M_GRID, theo_h)
-    theo1 = theo_points[0][1]
-    u_theo = [(m, U / theo1) for m, U in theo_points]
-    z_theo, r2_theo = fit_power_law([m for m, _ in u_theo if m >= 2], [u for m, u in u_theo if m >= 2])
-
-    rare_path = spectrum_out + "_rarefaction.txt"
-    with open(rare_path, "w") as dst:
-        for (m, ue), (_, ut) in zip(u_emp, u_theo):
-            dst.write(f"{m},{ue},{ut}\n")
-    print(f"Wrote rarefaction and Ewens comparison curves to {rare_path}")
-
-    info_path = spectrum_out + "_spectrum_info.txt"
-    with open(info_path, "w") as dst:
-        dst.write(f"N {N}\n")
-        dst.write(f"table_rows {rows_seen}\n")
-        dst.write("union_rows " + str(rows_seen if full_table else union) + "\n")
-        dst.write(f"genome_size {genome_size}\n")
-        dst.write("k_total " + str(k_total) + "\n")
-        dst.write("h0_frac " + str(h0 / float(rows_seen)) + "\n")
-        dst.write("depth_grid " + ",".join(fmt_num(d) for d in depth_grid) + "\n")
-        dst.write("count_grid " + ",".join(str(c) for c in count_grid) + "\n")
-        dst.write("seed " + str(seed) + "\n")
-        dst.write("theta " + str(theta) + "\n")
-        dst.write("z_empirical " + str(z_emp) + "\n")
-        dst.write("z_empirical_r2 " + str(r2_emp) + "\n")
-        dst.write("u_empirical_last " + str(u_emp[-1][1]) + "\n")
-        dst.write("u_empirical_last_m " + str(u_emp[-1][0]) + "\n")
-        dst.write("z_theoretical " + str(z_theo) + "\n")
-        dst.write("z_theoretical_r2 " + str(r2_theo) + "\n")
-        dst.write("chunk_size " + str(chunk_size) + "\n")
-        dst.write("per_sample_depth " + ",".join(repr(float(v)) for v in depth) + "\n")
-    print(f"Wrote spectrum summary to {info_path}")
+    spectrum_finalize(spectrum_out, hists, N, rows_seen, h0_total, depth,
+                      genome_size, depth_grid, count_grid, seed, chunk_size,
+                      None if full_table else union)
     print("Done!")
 
 @click.command(context_settings={"show_default": True})
@@ -354,24 +434,41 @@ def run_spectrum(input, spectrum_out, depth_totals, genome_size, depth_grid,
 @click.option("--count-grid", default=None, help="Comma-separated count thresholds c for the c-thresholded incidence spectra (default: 1,2,5,10,30,100; c=1 is the plain presence spectrum).")
 @click.option("--subset-rows-count", type=int, default=None, help="Rows in the input table (skips the row-counting pass).")
 @click.option("--union-rows", type=int, default=None, help="Rows in the full union table the subset was drawn from; scales per-sample depth estimates. Defaults to the subset row count.")
+@click.option("--spectrum-with-distances", is_flag=True, default=False, help="Accumulate the incidence spectra during the distance pass instead of running a separate pass. Distances and spectra are then written from one read of the table. Requires the full table (not --subset-rows), --spectrum-out and --genome-size.")
 @click.option("-s", "--seperator", default=" ", help="Separator between columns")
 
 
-def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_columns, subset_rows, seed, spectrum_out, depth_totals, genome_size, depth_grid, count_grid, subset_rows_count, union_rows, seperator):
+def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_columns, subset_rows, seed, spectrum_out, depth_totals, genome_size, depth_grid, count_grid, subset_rows_count, union_rows, seperator, spectrum_with_distances):
     """Average Bray-Curtis and cosine distances over all column pairs, or k-mer incidence spectra if --spectrum-out is set."""
     # Interpret escape sequences like '\t' (single quotes in bash pass the
     # literal two characters backslash+t) so both --seperator '\t' and
     # --seperator $'\t' work.
     seperator = seperator.encode().decode("unicode_escape")
 
-    if spectrum_out is not None:
+    spec_depth_grid = parse_grid(depth_grid, float) if depth_grid is not None else [0.0, 0.5, 1.0, 2.0, 5.0, 10.0]
+    spec_count_grid = parse_grid(count_grid, int) if count_grid is not None else [1, 2, 5, 10, 30, 100]
+
+    if spectrum_with_distances:
+        if spectrum_out is None:
+            raise click.ClickException("--spectrum-with-distances requires --spectrum-out.")
+        if genome_size is None:
+            raise click.ClickException("--spectrum-with-distances requires --genome-size.")
+        if subset_rows is not None:
+            raise click.ClickException(
+                "--spectrum-with-distances requires the full table; it cannot be "
+                "combined with --subset-rows (depth totals would not match)."
+            )
+        if 0.0 not in spec_depth_grid:
+            raise click.ClickException("--depth-grid must include 0 (the unthinned spectrum).")
+
+    if spectrum_out is not None and not spectrum_with_distances:
         run_spectrum(
             input=input,
             spectrum_out=spectrum_out,
             depth_totals=depth_totals,
             genome_size=genome_size,
-            depth_grid=parse_grid(depth_grid, float) if depth_grid is not None else [0.0, 0.5, 1.0, 2.0, 5.0, 10.0],
-            count_grid=parse_grid(count_grid, int) if count_grid is not None else [1, 2, 5, 10, 30, 100],
+            depth_grid=spec_depth_grid,
+            count_grid=spec_count_grid,
             seed=seed,
             subset_rows_count=subset_rows_count,
             union_rows=union_rows,
@@ -513,17 +610,55 @@ def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_co
     else:
         # Read the same subset rows as pass 1 so both passes are consistent.
         reader = pd.read_csv(subset_path, sep=seperator, header=None, chunksize=chunk_size, dtype=np.float64, usecols=cols_kept)
-    results = Parallel(n_jobs=threads, prefer="threads", pre_dispatch=threads)(
-        delayed(process_chunk)(chunk.values, col_sums) for chunk in reader
-    )
+
+    accumulate_spectrum = spectrum_out is not None and spectrum_with_distances
+    if accumulate_spectrum:
+        print("Also accumulating k-mer incidence spectra from the same pass...")
+        # The full table is used as-is: col_sums are already full-table sums, so
+        # no subset scaling is applied to the per-sample depth estimates.
+        depth = col_sums
+        hists_total = spectrum_init(n, spec_depth_grid, spec_count_grid)
+        h0_total = 0
+        spectrum_rows = 0
 
     bc_total = 0.0
     dot_total = None
     sq_total = None
-    for bc, dot, sq in results:
-        bc_total += bc
-        dot_total = dot if dot_total is None else dot_total + dot
-        sq_total = sq if sq_total is None else sq_total + sq
+    chunk_index = 0
+    # Aggregate in batches so only a bounded number of per-chunk sample x
+    # sample matrices are held in memory at a time.
+    batch_size = max(threads * 4, 1)
+    for batch in batched(reader, batch_size):
+        if accumulate_spectrum:
+            chunk_results = Parallel(n_jobs=threads, prefer="threads", pre_dispatch=threads)(
+                delayed(process_chunk_with_spectrum)(
+                    chunk.values, col_sums, depth, genome_size,
+                    spec_depth_grid, spec_count_grid, seed, chunk_index + i
+                )
+                for i, chunk in enumerate(batch)
+            )
+            for bc, dot, sq, chunk_hists, chunk_h0, chunk_rows in chunk_results:
+                bc_total += bc
+                dot_total = dot if dot_total is None else dot_total + dot
+                sq_total = sq if sq_total is None else sq_total + sq
+                for key in hists_total:
+                    hists_total[key] += chunk_hists[key]
+                h0_total += chunk_h0
+                spectrum_rows += chunk_rows
+        else:
+            chunk_results = Parallel(n_jobs=threads, prefer="threads", pre_dispatch=threads)(
+                delayed(process_chunk)(chunk.values, col_sums) for chunk in batch
+            )
+            for bc, dot, sq in chunk_results:
+                bc_total += bc
+                dot_total = dot if dot_total is None else dot_total + dot
+                sq_total = sq if sq_total is None else sq_total + sq
+        chunk_index += len(batch)
+
+    if accumulate_spectrum:
+        spectrum_finalize(spectrum_out, hists_total, n, spectrum_rows, h0_total,
+                          depth, genome_size, spec_depth_grid, spec_count_grid,
+                          seed, chunk_size, None)
 
     norms = np.sqrt(sq_total)
     with np.errstate(divide="ignore", invalid="ignore"):

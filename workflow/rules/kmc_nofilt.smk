@@ -176,13 +176,14 @@ rule subset_kmer_distances_nofilt:
 
 # K-mer incidence spectra (tier 2): h(k) at each depth standardization point and
 # count threshold, plus the sampling-based rarefaction curve and the neutral
-# (Ewens) comparison curve, from the full k-mer table (the same paste table and
-# per-sample sums that kmer_distances_nofilt uses, so both analyses cover the
-# same rows). The reference .fai comes from the jules reference_genome_path
-# directory. Because the table is full, no subset scaling is applied: the depth
-# totals are used as-is and the row count comes from the streaming pass. The
-# c-thresholded and d>0 incidence files are produced as byproducts of the
-# tracked outputs (all from one script run).
+# (Ewens) comparison curve. These are accumulated inside the full-table distance
+# pass (kmer_distances_nofilt) rather than in a separate rule, so the same cells
+# and the same per-sample sums feed both analyses and the table is read once.
+# The reference .fai comes from the jules reference_genome_path directory and
+# supplies the genome size G for depth standardization. Because the table is
+# full, no subset scaling is applied: the depth totals are used as-is and the
+# row count comes from the streaming pass. The c-thresholded and d>0 incidence
+# files are byproducts of the tracked outputs.
 SPECTRUM_DEPTHS = [0, 0.5, 1, 2, 5, 10]
 SPECTRUM_COUNTS = [1, 2, 5, 10, 30, 100]
 
@@ -191,40 +192,28 @@ def spectrum_depth_labels():
     return ["0" if d == int(d) else str(d) for d in SPECTRUM_DEPTHS]
 
 
-rule kmer_spectrum_nofilt:
+rule kmer_distances_nofilt:
     input:
         table="results/nofilt/paste/{species}.txt.gz",
-        sums="results/nofilt/kmer_distances/{species}_sums.txt",
         fai=lambda wc: os.path.join(config["reference_genome_path"], wc.species, wc.species + ".fasta.fai"),
     output:
+        dist="results/nofilt/kmer_distances/{species}_dist.txt",
+        # the per-sample sums are also the depth estimates for the spectra
+        sums="results/nofilt/kmer_distances/{species}_sums.txt",
+        # spectrum tracked outputs, written from the same pass
         info="results/nofilt/spectrum/{species}_spectrum_info.txt",
         rarefaction="results/nofilt/spectrum/{species}_rarefaction.txt",
         inc0="results/nofilt/spectrum/{species}_incidence_d0.txt",
     params:
-        prefix="results/nofilt/spectrum/{species}",
+        prefix="results/nofilt/kmer_distances/{species}",
+        spectrum_prefix="results/nofilt/spectrum/{species}",
         depth_grid=",".join(str(d) for d in SPECTRUM_DEPTHS),
         count_grid=",".join(str(c) for c in SPECTRUM_COUNTS),
     conda:
         "../envs/cbf.yaml"
     shell:
         """
-        python scripts/kmer_distances.py --input {input.table} --prefix {params.prefix} --spectrum-out {params.prefix} --depth-totals {input.sums} --genome-size $(awk '{{s+=$2}} END{{print s}}' {input.fai}) --depth-grid {params.depth_grid} --count-grid {params.count_grid} --seperator $'\t' --chunk-size 20000 --print-freq 200 --threads {threads}
-        """
-
-
-rule kmer_distances_nofilt:
-    input:
-        "results/nofilt/paste/{species}.txt.gz"
-    output:
-        dist="results/nofilt/kmer_distances/{species}_dist.txt",
-        # the per-sample sums are needed by kmer_spectrum_nofilt, which runs on
-        # this same full table; declare them so the DAG can produce them
-        sums="results/nofilt/kmer_distances/{species}_sums.txt"
-    conda:
-        "../envs/cbf.yaml"
-    shell:
-        """
-        python scripts/kmer_distances.py --input {input} --prefix $(echo {output.dist} | sed 's:_dist.txt::g') --threads {threads} --ignore-first --seperator $'\t'
+        python scripts/kmer_distances.py --input {input.table} --prefix {params.prefix} --threads {threads} --ignore-first --seperator $'\t' --spectrum-out {params.spectrum_prefix} --spectrum-with-distances --genome-size $(awk '{{s+=$2}} END{{print s}}' {input.fai}) --depth-grid {params.depth_grid} --count-grid {params.count_grid} --chunk-size 20000 --print-freq 200
         """
 
 

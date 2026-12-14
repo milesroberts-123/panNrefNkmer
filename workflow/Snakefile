@@ -93,8 +93,9 @@ rule kmers_nofilt_only:
 rule kmers_histo_only:
     input:
         expand("results/kmc_histo/{species}.txt", species = reads["Species"].unique())
-# Incidence-spectrum outputs (tier 2) — depends on the distance rule for the
-# per-sample sums it needs, so it pulls in the full nofilt k-mer branch.
+# Incidence-spectrum outputs (tier 2) are produced by kmer_distances_nofilt in
+# the same pass as the distances, so this target pulls in the full nofilt k-mer
+# branch and the distance rule.
 rule kmer_spectra_only:
     input:
         expand("results/nofilt/spectrum/{species}_spectrum_info.txt", species = reads["Species"].unique())
