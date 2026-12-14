@@ -127,7 +127,10 @@ set-resources:
     subset_kmer_table:
         runtime: 180
     subset_kmer_table_nofilt:
-        runtime: 720
+        # two full decompressions of the paste table (line count, then the
+        # selection pass); pigz makes each one ~4-6x faster than zcat
+        cpus_per_task: 8
+        runtime: 1440
     subset_kmer_distances_nofilt:
         cpus_per_task: 1
         slurm_partition: "savio3_xlmem"
@@ -368,6 +371,7 @@ set-threads:
     subset_kmer_distances: 8
     subset_kmer_distances_nofilt: 8
     subset_kmer_distances_kraken: 8
+    subset_kmer_table_nofilt: 8
     kmer_distances: 8
     kmer_distances_nofilt: 8
     jules_psmc_subset_bam: 8

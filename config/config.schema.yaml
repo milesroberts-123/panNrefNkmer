@@ -34,6 +34,11 @@ properties:
     description: maximum k-mer count
     type: integer
     default: 10000
+  spectrum_base_count:
+    description: count threshold that defines a k-mer as present in a sample for the base incidence spectrum (1 = any count above zero)
+    type: integer
+    default: 1
+    minimum: 1
   unqualLimit:
     description: the unqualified_percent_limit for fastp, how many percents of bases are allowed to be unqualified in terms of quality score
     type: integer

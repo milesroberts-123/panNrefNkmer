@@ -145,11 +145,11 @@ rule subset_kmer_table_nofilt:
         num_kmers_kept=config["num_kmers_kept"]
     shell:
         """
-        TOTAL_LINES=$(zcat {input} | wc -l)
+        TOTAL_LINES=$(pigz -dc -p {threads} {input} | wc -l)
 
         shuf -i 1-"$TOTAL_LINES" -n {params.num_kmers_kept} | sort -n > {output.lines}
 
-        zcat {input} | awk 'NR==FNR{{a[$1];next}} FNR in a' {output.lines} - | tr '\t' ' ' | cut --delimiter=" " -f 2- > {output.table}
+        pigz -dc -p {threads} {input} | awk 'NR==FNR{{a[$1];next}} FNR in a' {output.lines} - | tr '\t' ' ' | cut --delimiter=" " -f 2- > {output.table}
         """
 
 
@@ -186,6 +186,10 @@ rule subset_kmer_distances_nofilt:
 # files are byproducts of the tracked outputs.
 SPECTRUM_DEPTHS = [0, 0.5, 1, 2, 5, 10]
 SPECTRUM_COUNTS = [1, 2, 5, 10, 30, 100]
+# Count threshold that defines "present" for the base spectrum (the one feeding
+# the union size, rarefaction and Ewens comparison). Kept in config so the
+# definition travels with the run; 1 means any count above zero.
+SPECTRUM_BASE_COUNT = int(config.get("spectrum_base_count", 1))
 
 
 def spectrum_depth_labels():
@@ -209,11 +213,12 @@ rule kmer_distances_nofilt:
         spectrum_prefix="results/nofilt/spectrum/{species}",
         depth_grid=",".join(str(d) for d in SPECTRUM_DEPTHS),
         count_grid=",".join(str(c) for c in SPECTRUM_COUNTS),
+        base_count=SPECTRUM_BASE_COUNT,
     conda:
         "../envs/cbf.yaml"
     shell:
         """
-        python scripts/kmer_distances.py --input {input.table} --prefix {params.prefix} --threads {threads} --ignore-first --seperator $'\t' --spectrum-out {params.spectrum_prefix} --spectrum-with-distances --genome-size $(awk '{{s+=$2}} END{{print s}}' {input.fai}) --depth-grid {params.depth_grid} --count-grid {params.count_grid} --chunk-size 20000 --print-freq 200
+        python scripts/kmer_distances.py --input {input.table} --prefix {params.prefix} --threads {threads} --ignore-first --seperator $'\t' --spectrum-out {params.spectrum_prefix} --spectrum-with-distances --genome-size $(awk '{{s+=$2}} END{{print s}}' {input.fai}) --depth-grid {params.depth_grid} --count-grid {params.count_grid} --base-count {params.base_count} --chunk-size 20000 --print-freq 200
         """
 
 

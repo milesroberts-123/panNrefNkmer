@@ -29,6 +29,14 @@ num_kmers_kept: 10000000
 ## number of samples per group when pasting k-mer tables in parallel
 paste_group_size: 50
 
+# k-mer incidence spectrum parameters ========================================================
+
+## count threshold that defines a k-mer as "present" in a sample for the base
+## incidence spectrum (the one used for the union size, rarefaction and Ewens
+## comparison). 1 = any count above zero. Raising it makes "present" mean "seen
+## at least this many times", consistently through every derived quantity.
+spectrum_base_count: 1
+
 # kraken2 parameters =========================================================================
 
 ## path to kraken2 microbial database

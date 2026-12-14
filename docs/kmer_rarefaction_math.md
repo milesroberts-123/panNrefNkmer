@@ -32,8 +32,9 @@ of that k-mer's reads in that sample. Let
 | $G$ | genome size in bp (assembly length, from the reference `.fai`) |
 | $S_j$ | sample $j$'s summed k-mer count over the table (column sum) |
 | $c_{ij}$ | count of k-mer $i$ in sample $j$ (an element of the matrix) |
-| $h(k)$ | incidence spectrum: number of k-mers present (count $\ge 1$) in exactly $k$ of the $N$ samples |
+| $h(k)$ | incidence spectrum: number of k-mers present (count $\ge t_0$) in exactly $k$ of the $N$ samples |
 | $h_c(k)$ | count-thresholded spectrum: k-mers with count $\ge c$ in exactly $k$ samples |
+| $t_0$ | presence threshold, `spectrum_base_count` in `config/config.yaml` (default 1, i.e. any count above zero); it defines $h(k)$ and therefore $K$, $\hat\theta$, the rarefaction curve and the Ewens comparison |
 
 By construction of the union dump, every row has at least one sample with a
 nonzero count, so $h(0) = 0$ and
