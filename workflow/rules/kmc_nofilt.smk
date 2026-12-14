@@ -139,17 +139,19 @@ rule subset_kmer_table_nofilt:
     input:
         "results/nofilt/paste/{species}.txt.gz"
     output:
-        lines=temp("results/nofilt/subset/kmer_lines/{species}.txt"),
-        table="results/nofilt/subset/kmer_tables/{species}.txt"
+        table="results/nofilt/subset/kmer_tables/{species}.txt",
+        # provenance of the sampler (hash threshold, seed, rows kept) so a
+        # table's selection scheme is auditable next to the table itself
+        info="results/nofilt/subset/kmer_tables/{species}_subset_info.txt"
     params:
-        num_kmers_kept=config["num_kmers_kept"]
+        num_kmers_kept=config["num_kmers_kept"],
+        seed=1
     shell:
         """
-        TOTAL_LINES=$(pigz -dc -p {threads} {input} | wc -l)
-
-        shuf -i 1-"$TOTAL_LINES" -n {params.num_kmers_kept} | sort -n > {output.lines}
-
-        pigz -dc -p {threads} {input} | awk 'NR==FNR{{a[$1];next}} FNR in a' {output.lines} - | tr '\t' ' ' | cut --delimiter=" " -f 2- > {output.table}
+        python scripts/kmer_distances.py --input {input} --prefix results/nofilt/subset/kmer_tables/{wildcards.species} \
+            --make-subset-table {output.table} --subset-info {output.info} \
+            --subset-target {params.num_kmers_kept} --seed {params.seed} \
+            --seperator $'\t' --threads {threads}
         """
 
 

@@ -22,6 +22,7 @@ import contextlib
 import io
 import shutil
 import subprocess
+import zlib
 
 import click
 import numpy as np
@@ -331,6 +332,88 @@ def spectrum_finalize(spectrum_out, hists, N, rows_seen, h0, depth, genome_size,
     print(f"Wrote spectrum summary to {info_path}")
 
 
+def _count_rows_in_prefix(path, nbytes):
+    """Count complete lines in the first ``nbytes`` of compressed (or plain) input.
+
+    Used to estimate how many rows a compressed table holds without
+    decompressing all of it: count rows per compressed byte on a prefix, then
+    extrapolate to the file size.
+    """
+    lines = 0
+    if Path(path).suffix.lower() == ".gz":
+        decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        with open(path, "rb") as handle:
+            remaining = nbytes
+            while remaining > 0:
+                chunk = handle.read(min(1 << 22, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+                lines += decompressor.decompress(chunk).count(b"\n")
+    else:
+        with open(path, "rb") as handle:
+            lines = handle.read(nbytes).count(b"\n")
+    return lines
+
+
+def make_subset_table_file(input, out_table, out_info, target, seed, seperator,
+                           threads=1, calibrate_bytes=1 << 30):
+    """Write a random subset of a k-mer table in a single pass.
+
+    Rows are kept when the hash of their k-mer falls below a threshold chosen so
+    that the expected number of kept rows equals ``target``. The threshold is
+    derived from a rows-per-compressed-byte estimate measured on the first
+    ``calibrate_bytes``, so the file is decompressed once instead of the two
+    passes a bottom-k sketch needs.
+
+    Output layout matches the historical subset tables: the k-mer column is
+    dropped and tabs become spaces.
+    """
+    total_bytes = os.path.getsize(input)
+    calib_bytes = max(1, min(calibrate_bytes, total_bytes))
+    calib_rows = _count_rows_in_prefix(input, calib_bytes)
+    if calib_rows <= 0:
+        raise ValueError(f"Could not count any rows in the first {calib_bytes} bytes of {input}.")
+
+    rows_per_byte = calib_rows / calib_bytes
+    rows_est = max(int(rows_per_byte * total_bytes), calib_rows)
+    if rows_est <= target:
+        threshold = 1 << 32
+        print(f"Estimated {rows_est} rows <= target {target}; keeping every row.")
+    else:
+        threshold = max(1, int((1 << 32) * target / rows_est))
+        print(f"Estimated {rows_est} rows; hash threshold {threshold} for target {target}.")
+
+    total_rows = 0
+    kept = 0
+    tmp_path = out_table + ".tmp"
+    with open_text(input, threads=threads) as src, open(tmp_path, "w") as dst:
+        for line in src:
+            total_rows += 1
+            kmer, sep, rest = line.partition(seperator)
+            if not sep:
+                raise ValueError(
+                    f"Row {total_rows} of {input} has no {seperator!r} separator; "
+                    "check --seperator."
+                )
+            if mmh3.hash(kmer, seed, signed=False) < threshold:
+                dst.write(rest.rstrip("\n").replace(seperator, " ") + "\n")
+                kept += 1
+    os.replace(tmp_path, out_table)
+
+    with open(out_info, "w") as dst:
+        dst.write("sampler hash-threshold\n")
+        dst.write(f"seed {seed}\n")
+        dst.write(f"threshold {threshold}\n")
+        dst.write(f"target {target}\n")
+        dst.write(f"rows_est {rows_est}\n")
+        dst.write(f"rows_total {total_rows}\n")
+        dst.write(f"rows_kept {kept}\n")
+        dst.write(f"compressed_bytes {total_bytes}\n")
+        dst.write(f"calibrate_bytes {calib_bytes}\n")
+    print(f"Wrote {kept} of {total_rows} rows to {out_table} and provenance to {out_info}")
+
+
 def batched(iterable, size):
     """Yield lists of at most ``size`` items from an iterator.
 
@@ -473,15 +556,33 @@ def run_spectrum(input, spectrum_out, depth_totals, genome_size, depth_grid,
 @click.option("--subset-rows-count", type=int, default=None, help="Rows in the input table (skips the row-counting pass).")
 @click.option("--union-rows", type=int, default=None, help="Rows in the full union table the subset was drawn from; scales per-sample depth estimates. Defaults to the subset row count.")
 @click.option("--spectrum-with-distances", is_flag=True, default=False, help="Accumulate the incidence spectra during the distance pass instead of running a separate pass. Distances and spectra are then written from one read of the table. Requires the full table (not --subset-rows), --spectrum-out and --genome-size.")
+@click.option("--make-subset-table", type=click.Path(), default=None, help="Write a one-pass hash-threshold subset of the table to this path and exit. The k-mer column is dropped and tabs become spaces, matching the historical subset tables.")
+@click.option("--subset-target", type=click.IntRange(min=1), default=10000000, help="Number of rows wanted by --make-subset-table (expected, not exact).")
+@click.option("--subset-info", type=click.Path(), default=None, help="Provenance file for --make-subset-table (default: the table path with _subset_info.txt).")
+@click.option("--calibrate-bytes", type=click.IntRange(min=1), default=1 << 30, help="Compressed bytes used to estimate rows per byte for --make-subset-table.")
 @click.option("-s", "--seperator", default=" ", help="Separator between columns")
 
 
-def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_columns, subset_rows, seed, spectrum_out, depth_totals, genome_size, depth_grid, count_grid, subset_rows_count, union_rows, seperator, spectrum_with_distances, base_count):
+def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_columns, subset_rows, seed, spectrum_out, depth_totals, genome_size, depth_grid, count_grid, subset_rows_count, union_rows, seperator, spectrum_with_distances, base_count, make_subset_table, subset_target, subset_info, calibrate_bytes):
     """Average Bray-Curtis and cosine distances over all column pairs, or k-mer incidence spectra if --spectrum-out is set."""
     # Interpret escape sequences like '\t' (single quotes in bash pass the
     # literal two characters backslash+t) so both --seperator '\t' and
     # --seperator $'\t' work.
     seperator = seperator.encode().decode("unicode_escape")
+
+    if make_subset_table is not None:
+        info_path = subset_info or (os.path.splitext(make_subset_table)[0] + "_subset_info.txt")
+        make_subset_table_file(
+            input=input,
+            out_table=make_subset_table,
+            out_info=info_path,
+            target=subset_target,
+            seed=seed,
+            seperator=seperator,
+            threads=threads,
+            calibrate_bytes=calibrate_bytes,
+        )
+        return
 
     spec_depth_grid = parse_grid(depth_grid, float) if depth_grid is not None else [0.0, 0.5, 1.0, 2.0, 5.0, 10.0]
     spec_count_grid = parse_grid(count_grid, int) if count_grid is not None else [1, 2, 5, 10, 30, 100]
