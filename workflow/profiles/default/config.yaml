@@ -101,7 +101,7 @@ set-resources:
     prejoin_nofilt:
         slurm_partition: "savio4_htc"
         slurm_qos: "moilab_htc4_normal"
-        runtime: "360m"
+        runtime: "800m"
     prejoin_kraken:
         slurm_partition: "savio4_htc"
         slurm_qos: "moilab_htc4_normal"
