@@ -216,11 +216,12 @@ rule kmer_distances_nofilt:
         depth_grid=",".join(str(d) for d in SPECTRUM_DEPTHS),
         count_grid=",".join(str(c) for c in SPECTRUM_COUNTS),
         base_count=SPECTRUM_BASE_COUNT,
+        reader=str(config.get("kmer_reader", "pandas")),
     conda:
         "../envs/cbf.yaml"
     shell:
         """
-        python scripts/kmer_distances.py --input {input.table} --prefix {params.prefix} --threads {threads} --ignore-first --seperator $'\t' --spectrum-out {params.spectrum_prefix} --spectrum-with-distances --genome-size $(awk '{{s+=$2}} END{{print s}}' {input.fai}) --depth-grid {params.depth_grid} --count-grid {params.count_grid} --base-count {params.base_count} --chunk-size 20000 --print-freq 200
+        python scripts/kmer_distances.py --input {input.table} --prefix {params.prefix} --threads {threads} --ignore-first --seperator $'\t' --spectrum-out {params.spectrum_prefix} --spectrum-with-distances --genome-size $(awk '{{s+=$2}} END{{print s}}' {input.fai}) --depth-grid {params.depth_grid} --count-grid {params.count_grid} --base-count {params.base_count} --reader {params.reader} --chunk-size 20000 --print-freq 200
         """
 
 

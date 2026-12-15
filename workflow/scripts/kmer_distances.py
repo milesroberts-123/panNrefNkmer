@@ -74,13 +74,12 @@ def add_heap(heap, hash_value, index_value, n):
     return heap
 
 @contextlib.contextmanager
-def open_text(path, threads=1):
-    """Yield a text-line iterator for path, transparently handling gzip.
+def open_binary(path, threads=1):
+    """Yield a binary reader for path, transparently handling gzip.
 
-    When the input is gzipped and ``threads > 1``, decompression is done by a
-    ``pigz`` subprocess (parallel DEFLATE) instead of the single-threaded gzip
-    module; ``pigz`` is already a pipeline dependency. The subprocess is always
-    reaped, including when the consumer stops early.
+    Gzipped input is decompressed by a ``pigz`` subprocess when ``threads > 1``
+    and pigz is available, otherwise by the single-threaded gzip module. The
+    subprocess is always reaped, including when the consumer stops early.
     """
     if Path(path).suffix.lower() == ".gz":
         if threads > 1 and shutil.which("pigz"):
@@ -91,7 +90,7 @@ def open_text(path, threads=1):
                 bufsize=1 << 20,
             )
             try:
-                yield io.TextIOWrapper(proc.stdout, encoding="utf-8")
+                yield proc.stdout
             finally:
                 try:
                     proc.stdout.close()
@@ -101,11 +100,18 @@ def open_text(path, threads=1):
                     proc.terminate()
                 proc.wait()
             return
-        with gzip.open(path, "rt") as handle:
+        with gzip.open(path, "rb") as handle:
             yield handle
         return
-    with open(path, "rt") as handle:
+    with open(path, "rb") as handle:
         yield handle
+
+
+@contextlib.contextmanager
+def open_text(path, threads=1):
+    """Yield a text-line iterator for path, transparently handling gzip."""
+    with open_binary(path, threads=threads) as src:
+        yield io.TextIOWrapper(src, encoding="utf-8")
 
 
 M_GRID = (1, 2, 5, 10, 25, 50, 100, 150, 200)
@@ -414,6 +420,72 @@ def make_subset_table_file(input, out_table, out_info, target, seed, seperator,
     print(f"Wrote {kept} of {total_rows} rows to {out_table} and provenance to {out_info}")
 
 
+def iter_polars_chunks(path, seperator, chunk_size, usecols, ncols, threads=1,
+                       block_bytes=64 << 20):
+    """Yield float64 count arrays parsed by polars, ``chunk_size`` rows at a time.
+
+    The table is read as blocks of decompressed bytes, each cut at the last
+    newline and parsed independently, so memory stays bounded and the returned
+    chunks have exactly ``chunk_size`` rows (the last one may be shorter). That
+    keeps the chunk grid - and therefore the seeded thinning streams used by the
+    spectrum - identical to the pandas reader's.
+
+    The full column set is declared to polars (kept columns as integers, the
+    rest - typically the k-mer string - as strings) because its CSV reader
+    rejects a schema that does not cover every column; the kept columns are
+    selected after parsing.
+    """
+    import polars as pl
+
+    usecols = list(usecols)
+    kept = set(usecols)
+    kept_names = [f"column_{i}" for i in usecols]
+    schema = {
+        f"column_{i}": (pl.Int64 if i in kept else pl.Utf8) for i in range(ncols)
+    }
+
+    def parse(body):
+        frame = pl.read_csv(io.BytesIO(body), separator=seperator,
+                            has_header=False, schema=schema)
+        return frame.select(kept_names)
+
+    pending = None
+    with open_binary(path, threads=threads) as src:
+        remainder = b""
+        while True:
+            block = src.read(block_bytes)
+            if not block:
+                if remainder:
+                    frame = parse(remainder)
+                    pending = frame if pending is None else pl.concat([pending, frame])
+                    remainder = b""
+                break
+            data = remainder + block
+            cut = data.rfind(b"\n")
+            if cut < 0:
+                remainder = data
+                continue
+            body, remainder = data[:cut + 1], data[cut + 1:]
+            frame = parse(body)
+            pending = frame if pending is None else pl.concat([pending, frame])
+            while pending.height >= chunk_size:
+                yield pending.slice(0, chunk_size).to_numpy().astype(np.float64, copy=False)
+                pending = pending.slice(chunk_size)
+    if pending is not None and pending.height > 0:
+        yield pending.to_numpy().astype(np.float64, copy=False)
+
+
+def iter_table_chunks(path, reader, seperator, chunk_size, usecols, ncols, threads=1):
+    """Yield 2-D float64 count chunks of a k-mer table with the chosen reader."""
+    if reader == "polars":
+        yield from iter_polars_chunks(path, seperator, chunk_size, usecols, ncols,
+                                      threads=threads)
+        return
+    for chunk in pd.read_csv(path, sep=seperator, header=None, chunksize=chunk_size,
+                             dtype=np.float64, usecols=list(usecols)):
+        yield chunk.values
+
+
 def batched(iterable, size):
     """Yield lists of at most ``size`` items from an iterator.
 
@@ -450,7 +522,7 @@ def process_chunk_with_spectrum(values, col_sums, depth, genome_size, depth_grid
 
 def run_spectrum(input, spectrum_out, depth_totals, genome_size, depth_grid,
                  count_grid, seed, subset_rows_count, union_rows, chunk_size,
-                 print_freq, seperator=" ", base_count=1, threads=1):
+                 print_freq, seperator=" ", base_count=1, threads=1, reader="pandas"):
     """Spectrum mode: incidence spectra with depth standardization and count
     thresholds, plus rarefaction and Ewens comparison curves.
 
@@ -516,12 +588,13 @@ def run_spectrum(input, spectrum_out, depth_totals, genome_size, depth_grid,
 
     rng = np.random.default_rng(seed)
     chunk_tracker = 0
-    reader = pd.read_csv(input, sep=seperator, header=None, chunksize=chunk_size,
-                         usecols=list(range(first_sample_col, first_sample_col + N)), dtype=np.float64)
+    chunks = iter_table_chunks(input, reader, seperator, chunk_size,
+                               range(first_sample_col, first_sample_col + N),
+                               header_cols, threads=threads)
     h0_total = 0
     rows_seen = 0
-    for chunk in reader:
-        vals = np.nan_to_num(chunk.values, nan=0.0)
+    for chunk in chunks:
+        vals = np.nan_to_num(chunk, nan=0.0)
         h0_total += spectrum_accumulate(vals, depth, genome_size, depth_grid,
                                        count_grid, rng, hists, base_count=base_count)
         rows_seen += vals.shape[0]
@@ -560,10 +633,11 @@ def run_spectrum(input, spectrum_out, depth_totals, genome_size, depth_grid,
 @click.option("--subset-target", type=click.IntRange(min=1), default=10000000, help="Number of rows wanted by --make-subset-table (expected, not exact).")
 @click.option("--subset-info", type=click.Path(), default=None, help="Provenance file for --make-subset-table (default: the table path with _subset_info.txt).")
 @click.option("--calibrate-bytes", type=click.IntRange(min=1), default=1 << 30, help="Compressed bytes used to estimate rows per byte for --make-subset-table.")
+@click.option("--reader", "reader_kind", type=click.Choice(["pandas", "polars"]), default="pandas", help="Chunked parser for the count matrix. 'polars' parses decompressed blocks with polars (much faster on wide tables) and needs the polars package; 'pandas' is the historical path and stays the default until equivalence is proven.")
 @click.option("-s", "--seperator", default=" ", help="Separator between columns")
 
 
-def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_columns, subset_rows, seed, spectrum_out, depth_totals, genome_size, depth_grid, count_grid, subset_rows_count, union_rows, seperator, spectrum_with_distances, base_count, make_subset_table, subset_target, subset_info, calibrate_bytes):
+def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_columns, subset_rows, seed, spectrum_out, depth_totals, genome_size, depth_grid, count_grid, subset_rows_count, union_rows, seperator, spectrum_with_distances, base_count, make_subset_table, subset_target, subset_info, calibrate_bytes, reader_kind):
     """Average Bray-Curtis and cosine distances over all column pairs, or k-mer incidence spectra if --spectrum-out is set."""
     # Interpret escape sequences like '\t' (single quotes in bash pass the
     # literal two characters backslash+t) so both --seperator '\t' and
@@ -616,6 +690,7 @@ def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_co
             seperator=seperator,
             base_count=base_count,
             threads=threads,
+            reader=reader_kind,
         )
         return
 
@@ -662,7 +737,7 @@ def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_co
     print("Loading k-mer count matrix by chunk...")
     if subset_rows is None:
         print("Not subsetting rows by min-hash...")
-        reader = pd.read_csv(input, sep=seperator, header=None, chunksize=chunk_size, dtype=np.float64, usecols=cols_kept)
+        chunks = iter_table_chunks(input, reader_kind, seperator, chunk_size, cols_kept, ncols, threads=threads)
     elif ignore_first:
         raise click.ClickException(
             "If --subset-rows is set, then --no-ignore-first should also be set, "
@@ -710,7 +785,7 @@ def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_co
         print("Loading k-mer count matrix from subset file by chunk...")
         # Subset file has the same columns as the input; column 0 was already
         # dropped from cols_kept above, --subset-columns already applied.
-        reader = pd.read_csv(subset_path, sep=seperator, header=None, chunksize=chunk_size, dtype=np.float64, usecols=cols_kept)
+        chunks = iter_table_chunks(subset_path, reader_kind, seperator, chunk_size, cols_kept, ncols, threads=threads)
     #print("Loading k-mer count matrix by chunk...")
     #reader = pd.read_csv(input, sep=seperator, header=None, chunksize=chunk_size, dtype=np.float64, usecols=cols_kept)
 
@@ -719,9 +794,9 @@ def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_co
     col_non_zero = None
     chunk_tracker = 0
 
-    for chunk in reader:
-        s = chunk.sum(axis=0).values
-        b = chunk.astype(bool).sum(axis=0) 
+    for chunk in chunks:
+        s = chunk.sum(axis=0)
+        b = (chunk > 0).sum(axis=0)
         col_sums = s if col_sums is None else col_sums + s
         col_non_zero = b if col_non_zero is None else col_non_zero + b
 
@@ -747,10 +822,10 @@ def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_co
 
     print("Pass 2: pairwise distances...")
     if subset_rows is None:
-        reader = pd.read_csv(input, sep=seperator, header=None, chunksize=chunk_size, dtype=np.float64, usecols=cols_kept)
+        chunks = iter_table_chunks(input, reader_kind, seperator, chunk_size, cols_kept, ncols, threads=threads)
     else:
         # Read the same subset rows as pass 1 so both passes are consistent.
-        reader = pd.read_csv(subset_path, sep=seperator, header=None, chunksize=chunk_size, dtype=np.float64, usecols=cols_kept)
+        chunks = iter_table_chunks(subset_path, reader_kind, seperator, chunk_size, cols_kept, ncols, threads=threads)
 
     accumulate_spectrum = spectrum_out is not None and spectrum_with_distances
     if accumulate_spectrum:
@@ -770,11 +845,11 @@ def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_co
     # Aggregate in batches so only a bounded number of per-chunk sample x
     # sample matrices are held in memory at a time.
     batch_size = max(threads * 4, 1)
-    for batch in batched(reader, batch_size):
+    for batch in batched(chunks, batch_size):
         if accumulate_spectrum:
             chunk_results = Parallel(n_jobs=threads, prefer="threads", pre_dispatch=threads)(
                 delayed(process_chunk_with_spectrum)(
-                    chunk.values, col_sums, depth, genome_size,
+                    chunk, col_sums, depth, genome_size,
                     spec_depth_grid, spec_count_grid, seed, chunk_index + i,
                     base_count
                 )
@@ -790,7 +865,7 @@ def main(input, prefix, threads, chunk_size, print_freq, ignore_first, subset_co
                 spectrum_rows += chunk_rows
         else:
             chunk_results = Parallel(n_jobs=threads, prefer="threads", pre_dispatch=threads)(
-                delayed(process_chunk)(chunk.values, col_sums) for chunk in batch
+                delayed(process_chunk)(chunk, col_sums) for chunk in batch
             )
             for bc, dot, sq in chunk_results:
                 bc_total += bc
