@@ -456,8 +456,14 @@ def iter_polars_chunks(path, seperator, chunk_size, usecols, ncols, threads=1,
             block = src.read(block_bytes)
             if not block:
                 if remainder:
-                    frame = parse(remainder)
-                    pending = frame if pending is None else pl.concat([pending, frame])
+                    try:
+                        frame = parse(remainder)
+                    except Exception:
+                        # A truncated final line (an input cut mid-row) has too
+                        # few fields; drop it rather than fail the whole read.
+                        print("warning: dropping an incomplete final row")
+                    else:
+                        pending = frame if pending is None else pl.concat([pending, frame])
                     remainder = b""
                 break
             data = remainder + block
