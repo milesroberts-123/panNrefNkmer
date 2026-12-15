@@ -40,7 +40,7 @@ properties:
     default: 1
     minimum: 1
   kmer_reader:
-    description: chunked parser for the count matrix
+    description: chunked parser for the count matrix; pandas is the default and recommended choice, polars is experimental (only ~13% faster on very wide tables, slower on narrow ones)
     type: string
     enum: [pandas, polars]
     default: pandas

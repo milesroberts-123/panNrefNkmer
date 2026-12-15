@@ -639,7 +639,7 @@ def run_spectrum(input, spectrum_out, depth_totals, genome_size, depth_grid,
 @click.option("--subset-target", type=click.IntRange(min=1), default=10000000, help="Number of rows wanted by --make-subset-table (expected, not exact).")
 @click.option("--subset-info", type=click.Path(), default=None, help="Provenance file for --make-subset-table (default: the table path with _subset_info.txt).")
 @click.option("--calibrate-bytes", type=click.IntRange(min=1), default=1 << 30, help="Compressed bytes used to estimate rows per byte for --make-subset-table.")
-@click.option("--reader", "reader_kind", type=click.Choice(["pandas", "polars"]), default="pandas", help="Chunked parser for the count matrix. 'polars' parses decompressed blocks with polars (much faster on wide tables) and needs the polars package; 'pandas' is the historical path and stays the default until equivalence is proven.")
+@click.option("--reader", "reader_kind", type=click.Choice(["pandas", "polars"]), default="pandas", help="Chunked parser for the count matrix. 'pandas' is the default and the recommended choice for essentially all tables. 'polars' is EXPERIMENTAL: it parses decompressed blocks with the polars package and only pays off on very wide tables (measured ~13%% faster at 1,190 columns, and slower on narrow ones), so use it only when benchmarking a wide table justifies it.")
 @click.option("-s", "--seperator", default=" ", help="Separator between columns")
 
 

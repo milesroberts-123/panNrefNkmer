@@ -186,6 +186,10 @@ rule subset_kmer_distances_nofilt:
 # full, no subset scaling is applied: the depth totals are used as-is and the
 # row count comes from the streaming pass. The c-thresholded and d>0 incidence
 # files are byproducts of the tracked outputs.
+#
+# The parser is config["kmer_reader"]: pandas by default; "polars" is
+# experimental (only ~13% faster on very wide tables and slower on narrow
+# ones), so keep pandas unless a benchmark on the specific table says otherwise.
 SPECTRUM_DEPTHS = [0, 0.5, 1, 2, 5, 10]
 SPECTRUM_COUNTS = [1, 2, 5, 10, 30, 100]
 # Count threshold that defines "present" for the base spectrum (the one feeding

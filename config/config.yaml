@@ -37,9 +37,10 @@ paste_group_size: 50
 ## at least this many times", consistently through every derived quantity.
 spectrum_base_count: 1
 
-## chunked parser for the count matrix: "pandas" (historical, default) or
-## "polars" (block-parsed, ~7x faster on wide tables; requires the polars
-## package that workflow/envs/cbf.yaml now pins)
+## chunked parser for the count matrix: keep "pandas" (default, recommended).
+## "polars" is EXPERIMENTAL - measured only ~13% faster on a very wide table
+## (1,190 columns) under a cold cache and slower on narrow ones, so it is not a
+## general-purpose speedup and should only be enabled after benchmarking.
 kmer_reader: pandas
 
 # kraken2 parameters =========================================================================
