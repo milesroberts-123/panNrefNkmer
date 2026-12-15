@@ -149,6 +149,10 @@ rule subset_kmer_table_nofilt:
         # exact row count); see the bigK.py subset subcommand
         method=config.get("subset_method", "threshold"),
         seed=1
+    # the subset sampler imports mmh3/joblib, which the snakemake base env
+    # (setup.yaml) does not pin; run it in the same env as the distance rule
+    conda:
+        "../envs/cbf.yaml"
     shell:
         """
         python scripts/bigK.py subset --input {input} --output {output.table} \
