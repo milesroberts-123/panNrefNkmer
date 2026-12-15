@@ -34,8 +34,8 @@ for tree in "$POSTROT/SPECIES_PROCESSING_GOAT" "$POSTROT/gatk_results"; do
                 [ -e "$bam" ] || continue
                 sample=$(basename "$bam" .dedup.bam)
                 cov="$dir/logs/${sample}.50k.coverage.txt"
-                # present and holding a number = fine; empty or without "Average =" = missing
-                if [ -s "$cov" ] && grep -q "Average =" "$cov"; then continue; fi
+                # present and holding a positive number = fine; empty, nan/inf or zero = missing
+                if [ -s "$cov" ] && awk '/Average =/ && $3+0==$3 && $3>0 {ok=1} END{exit !ok}' "$cov"; then continue; fi
                 mkdir -p "$dir/logs"
                 printf '%s\t%s\t%s\t%s\n' "$species" "$sample" "$bam" "$cov" >> "$TODO"
             done
@@ -72,7 +72,7 @@ bam=$(echo "$line" | cut -f3); cov=$(echo "$line" | cut -f4)
 echo "Calculating coverage for ${sample} (${species})"
 # same command as the pipeline; written to a temp name so a killed job never leaves a half-written file
 samtools depth -a "$bam" | awk '{sum+=$3} END {print "Average =", sum/NR}' > "${cov}.tmp"
-if grep -q "Average =" "${cov}.tmp"; then
+if awk '/Average =/ && $3+0==$3 && $3>0 {ok=1} END{exit !ok}' "${cov}.tmp"; then
     mv "${cov}.tmp" "$cov"
     cat "$cov"
 else

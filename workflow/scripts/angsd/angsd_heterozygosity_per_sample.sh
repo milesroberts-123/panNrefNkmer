@@ -94,7 +94,7 @@ if [ -n "$SAMPLES_FILE" ]; then
         echo "Error: samples file $SAMPLES_FILE not found or empty"
         exit 1
     fi
-    sed 's#^#/#; s#$#.dedup.bam#' "$SAMPLES_FILE" > "$WORKDIR/.rerun_patterns.txt"
+    tr -d '\r' < "$SAMPLES_FILE" | sed '/^[[:space:]]*$/d; s#^#/#; s#$#.dedup.bam#' > "$WORKDIR/.rerun_patterns.txt"
     grep -F -f "$WORKDIR/.rerun_patterns.txt" "$WORKDIR/dedup_bamlist.txt" > "$WORKDIR/.rerun_bamlist.txt"
     mv "$WORKDIR/.rerun_bamlist.txt" "$WORKDIR/dedup_bamlist.txt"
     echo "Restricted to samples listed in $SAMPLES_FILE"
@@ -116,6 +116,10 @@ summary="${output_dir}/heterozygosity_summary.txt"
 if [ ! -s "$summary" ]; then
     echo "Species,Sample,AvgCoverage,MinCovThreshold,Heterozygosity" > "$summary"
 else
+    # A summary written without a header line (seen for some species): add one
+    if ! head -n 1 "$summary" | grep -q '^Species,Sample'; then
+        { echo "Species,Sample,AvgCoverage,MinCovThreshold,Heterozygosity"; cat "$summary"; } > "${summary}.tmp" && mv "${summary}.tmp" "$summary"
+    fi
     # Drop blank-heterozygosity rows left behind by failed runs (nothing is running yet)
     awk -F, 'NR==1 || $5 != ""' "$summary" > "${summary}.tmp" && mv "${summary}.tmp" "$summary"
 fi
@@ -179,7 +183,7 @@ mkdir -p "$sample_dir"
 # Heterozygosity from an SFS file (formula unchanged: SFS[1] / sum of the three entries).
 # Prints nothing when the file is empty or unusable.
 het_from_sfs() {
-    awk '{if(NF>=2 && ($1+$2+$3)>0) print $2/($1+$2+$3)}' "$1"
+    awk '{if(NF>=2 && ($1+$2+$3)>0) print $2/($1+$2+$3)}' "$1" | head -n 1
 }
 
 # Append the summary row for this sample unless a row with a value already exists

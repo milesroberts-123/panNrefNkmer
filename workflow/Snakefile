@@ -74,9 +74,17 @@ rule jules_msmc2_only:
 
 # ANGSD per-sample heterozygosity (mark_reads BAMs, 4x floor). Kept as its own target, like jules_msmc2_only,
 # so it never changes what jules_only / jules_roh_only / jules_msmc2_only schedule.
+# By default every jules_reads sample. To run only some, pass a file with one Run per line:
+#   snakemake ... jules_angsd_only --config angsd_samples=/path/to/samples.txt
+ANGSD_SAMPLES = (
+    [line.strip() for line in open(config["angsd_samples"]) if line.strip()]
+    if config.get("angsd_samples")
+    else list(jules_reads["Run"])
+)
+
 rule jules_angsd_only:
     input:
-        expand("results/angsd_het/{srr}.het.csv", srr = jules_reads["Run"])
+        expand("results/angsd_het/{srr}.het.csv", srr = ANGSD_SAMPLES)
 
 rule kmers_only:
     input:

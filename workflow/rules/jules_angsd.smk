@@ -11,6 +11,9 @@
 # jules_msmc2_only, so existing runs are unaffected.
 
 ANGSD_MIN_COV = 4
+# Very deep samples (e.g. SAMN11634134 at ~1230x, 6.8 billion reads) would run for days and are not a
+# single normal individual; fail fast instead of burning a 48 h allocation.
+ANGSD_MAX_COV = 250
 
 rule jules_angsd_het:
     input:
@@ -32,8 +35,12 @@ rule jules_angsd_het:
     conda:
         "../envs/angsd.yaml"
     threads: 4
+    # Caps how many of these run at once (angsd_slots pool in profiles/default/config.yaml)
+    resources:
+        angsd_slots=1
     params:
-        min_cov=ANGSD_MIN_COV
+        min_cov=ANGSD_MIN_COV,
+        max_cov=ANGSD_MAX_COV
     shell:
         # The mincov4 in the output names is the same value as params.min_cov (ANGSD_MIN_COV above).
         # The large .saf files are removed at the end; only the SFS and the one-row CSV are kept.
@@ -45,6 +52,10 @@ rule jules_angsd_het:
         fi
         if ! awk -v a="$avg" -v m={params.min_cov} 'BEGIN {{exit !(a+0 >= m)}}'; then
             echo "Sample {wildcards.srr} has average depth ${{avg}}x, below the {params.min_cov}x ANGSD floor." >&2
+            exit 1
+        fi
+        if ! awk -v a="$avg" -v m={params.max_cov} 'BEGIN {{exit !(a+0 <= m)}}'; then
+            echo "Sample {wildcards.srr} has average depth ${{avg}}x, above the {params.max_cov}x ANGSD ceiling -- not run." >&2
             exit 1
         fi
         maxcov=$(awk -v a="$avg" 'BEGIN {{printf "%d", a*3}}')

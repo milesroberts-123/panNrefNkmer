@@ -19,6 +19,8 @@ cores: 100
 # below), not concurrent request volume.
 resources:
     ncbi_slots: 100
+    # at most this many jules_angsd_het jobs (64 GB each) at the same time
+    angsd_slots: 20
 
 # rules to execute locally, because they're too fast to bother with cluster submission
 # localrules: all_one_pops, all_two_pops, all

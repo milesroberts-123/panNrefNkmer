@@ -145,13 +145,7 @@ echo "Found $existing_replicates existing completed replicates out of $expected_
 # Check if we need to submit more replicates
 additional_replicates=$((expected_replicates - existing_replicates))
 
-if [ "$additional_replicates" -le 0 ]; then
-    echo "All expected replicates ($expected_replicates) are already completed for $species_name"
-    echo "Skipping analysis for $species_name"
-    exit 0
-fi
-
-echo "Need to submit $additional_replicates additional replicates"
+echo "Need to submit $additional_replicates additional replicates (if any)"
 
 # Initialize pi_summary.txt if it is missing or empty; otherwise drop blank-pi rows from failed runs
 if [ ! -s "${output_dir}/pi_summary.txt" ]; then
@@ -159,6 +153,37 @@ if [ ! -s "${output_dir}/pi_summary.txt" ]; then
 else
     awk -F, 'NR==1 || ($5 != "" && $5 != "NA")' "${output_dir}/pi_summary.txt" > "${output_dir}/pi_summary.txt.tmp" \
         && mv "${output_dir}/pi_summary.txt.tmp" "${output_dir}/pi_summary.txt"
+fi
+
+# A finished replicate (non-empty pestPG) whose row is missing or blank gets its row recomputed from the
+# pestPG with the same weighted-average formula, instead of being lost. If it has no usable sites, the
+# pestPG is removed so the replicate is rerun below.
+for replicate in $(seq 1 $expected_replicates); do
+    ind_dir="${output_dir}/n_${n_ind}_rep${replicate}"
+    pest="${ind_dir}/${species_name}_n${n_ind}_rep${replicate}.thetasWindow.pestPG"
+    [ -s "$pest" ] || continue
+    if awk -F, -v d="n_${n_ind}_rep${replicate}" '$1==d && $5!="" && $5!="NA" {f=1} END{exit !f}' "${output_dir}/pi_summary.txt"; then
+        continue
+    fi
+    pi_fix=$(awk 'BEGIN {s=0; n=0} NR>1 {s+=$5; n+=$14} END {if (n>0) print s/n}' "$pest")
+    if [ -n "$pi_fix" ]; then
+        echo "n_${n_ind}_rep${replicate},${species_name},$n_ind,$replicate,$pi_fix" >> "${output_dir}/pi_summary.txt"
+        echo "Recomputed missing pi row for replicate $replicate from its existing pestPG"
+    else
+        echo "Replicate $replicate has a pestPG with no usable sites; removing it so the replicate is rerun"
+        rm -f "$pest"
+    fi
+done
+
+# Recount completed replicates after the repair above
+existing_replicates=0
+for replicate in $(seq 1 $expected_replicates); do
+    [ -s "${output_dir}/n_${n_ind}_rep${replicate}/${species_name}_n${n_ind}_rep${replicate}.thetasWindow.pestPG" ] && ((existing_replicates++))
+done
+if [ $((expected_replicates - existing_replicates)) -le 0 ]; then
+    echo "All expected replicates ($expected_replicates) are already completed for $species_name"
+    echo "Skipping analysis for $species_name"
+    exit 0
 fi
 
 # Submit jobs for missing replicates only
