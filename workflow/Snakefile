@@ -72,6 +72,12 @@ rule jules_msmc2_only:
         expand("results/msmc2/{srr}/msmc2.final.txt", srr = jules_reads["Run"]),
         expand("results/raw_reads/{srr}.verified", srr = jules_reads["Run"])
 
+# ANGSD per-sample heterozygosity (mark_reads BAMs, 4x floor). Kept as its own target, like jules_msmc2_only,
+# so it never changes what jules_only / jules_roh_only / jules_msmc2_only schedule.
+rule jules_angsd_only:
+    input:
+        expand("results/angsd_het/{srr}.het.csv", srr = jules_reads["Run"])
+
 rule kmers_only:
     input:
         expand("results/batch_tracker/{species}.done", species = reads["Species"].unique())
@@ -102,6 +108,7 @@ rule batch_per_species:
 ## Jules branch
 include: "rules/jules_v2.smk"
 include: "rules/jules_msmc2.smk"
+include: "rules/jules_angsd.smk"
 
 ## Data download and QC rules
 include: "rules/data_download.smk"

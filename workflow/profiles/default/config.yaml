@@ -327,6 +327,12 @@ set-resources:
         runtime: "2880m"
         mem_mb: 16000
 
+    jules_angsd_het:
+        # ANGSD -P 4 with a 4-core allocation; the standalone array job used 64G and 48h, kept here
+        cpus_per_task: 4
+        runtime: "2880m"
+        mem_mb: 64000
+
 # parallelization with threads needs to be defined separately:
 # threads and cpus_per_task are supposed to be synonymous for this plugin, but for some reason I need to specify them separately
 set-threads:
@@ -354,3 +360,4 @@ set-threads:
     jules_bwa_mem: 8
     jules_samtools_index: 2
     jules_msmc2_run: 4
+    jules_angsd_het: 4

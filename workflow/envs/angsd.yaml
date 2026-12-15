@@ -1,0 +1,6 @@
+name: angsd
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - angsd=0.940
