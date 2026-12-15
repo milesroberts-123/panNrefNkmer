@@ -145,12 +145,15 @@ rule subset_kmer_table_nofilt:
         info="results/nofilt/subset/kmer_tables/{species}_subset_info.txt"
     params:
         num_kmers_kept=config["num_kmers_kept"],
+        # "threshold" (one pass, expected row count) or "bottomk" (two passes,
+        # exact row count); see the bigK.py subset subcommand
+        method=config.get("subset_method", "threshold"),
         seed=1
     shell:
         """
-        python scripts/kmer_distances.py --input {input} --prefix results/nofilt/subset/kmer_tables/{wildcards.species} \
-            --make-subset-table {output.table} --subset-info {output.info} \
-            --subset-target {params.num_kmers_kept} --seed {params.seed} \
+        python scripts/bigK.py subset --input {input} --output {output.table} \
+            --info {output.info} --method {params.method} \
+            --target {params.num_kmers_kept} --seed {params.seed} \
             --seperator $'\t' --threads {threads}
         """
 
@@ -171,8 +174,7 @@ rule subset_kmer_distances_nofilt:
         "../envs/cbf.yaml"
     shell:
         """
-        #python scripts/kmer_distances.py --input {input} --prefix $(echo {output.dist} | sed 's:_dist.txt::g') --threads {threads} --seperator '\t'
-        python scripts/kmer_distances.py --input {input} --prefix $(echo {output.dist} | sed 's:_dist.txt::g') --threads {threads} --seperator ' ' --no-ignore-first
+        python scripts/bigK.py analyze --input {input} --prefix $(echo {output.dist} | sed 's:_dist.txt::g') --threads {threads} --seperator ' ' --no-kmer-column
         """
 
 
@@ -225,7 +227,7 @@ rule kmer_distances_nofilt:
         "../envs/cbf.yaml"
     shell:
         """
-        python scripts/kmer_distances.py --input {input.table} --prefix {params.prefix} --threads {threads} --ignore-first --seperator $'\t' --spectrum-out {params.spectrum_prefix} --spectrum-with-distances --genome-size $(awk '{{s+=$2}} END{{print s}}' {input.fai}) --depth-grid {params.depth_grid} --count-grid {params.count_grid} --base-count {params.base_count} --reader {params.reader} --chunk-size 20000 --print-freq 200
+        python scripts/bigK.py analyze --input {input.table} --prefix {params.prefix} --threads {threads} --kmer-column --seperator $'\t' --spectrum --spectrum-prefix {params.spectrum_prefix} --genome-size $(awk '{{s+=$2}} END{{print s}}' {input.fai}) --depth-grid {params.depth_grid} --count-grid {params.count_grid} --base-count {params.base_count} --reader {params.reader} --chunk-size 20000 --print-freq 200
         """
 
 

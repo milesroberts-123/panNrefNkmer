@@ -37,6 +37,12 @@ paste_group_size: 50
 ## at least this many times", consistently through every derived quantity.
 spectrum_base_count: 1
 
+## row sampler for the subset tables consumed by MAR: "threshold" (default)
+## hashes each k-mer once and keeps those below a calibrated threshold, giving
+## the target row count only in expectation; "bottomk" keeps exactly the target
+## smallest hashes and therefore needs a second pass over the table.
+subset_method: threshold
+
 ## chunked parser for the count matrix: keep "pandas" (default, recommended).
 ## "polars" is EXPERIMENTAL - measured only ~13% faster on a very wide table
 ## (1,190 columns) under a cold cache and slower on narrow ones, so it is not a

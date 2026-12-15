@@ -39,6 +39,11 @@ properties:
     type: integer
     default: 1
     minimum: 1
+  subset_method:
+    description: row sampler for the subset tables ("threshold" one pass, expected row count; "bottomk" two passes, exact row count)
+    type: string
+    enum: [threshold, bottomk]
+    default: threshold
   kmer_reader:
     description: chunked parser for the count matrix; pandas is the default and recommended choice, polars is experimental (only ~13% faster on very wide tables, slower on narrow ones)
     type: string

@@ -128,7 +128,7 @@ rule subset_kmer_distances_kraken:
     conda:
         "../envs/cbf.yaml"
     shell:
-        "python scripts/kmer_distances.py --input {input} --prefix $(echo {output} | sed 's:_dist.txt::g') --threads {threads} --no-ignore-first"
+        "python scripts/bigK.py analyze --input {input} --prefix $(echo {output} | sed 's:_dist.txt::g') --threads {threads} --no-kmer-column"
 
 
 rule batch_per_species_kraken:

@@ -77,4 +77,4 @@ done
 
 # Notes
 
-- `workflow/scripts/kmer_distances.py` was rewritten (2026-08-31) to stream the count matrix in chunks and compute pairwise Bray-Curtis/cosine distances with vectorized numpy + joblib threads instead of a per-pair Python loop. Results match the previous implementation to ~1e-15 (floating-point summation order only). The script accepts a `--threads` option; the calling rules pass `{threads}` and the default profile allocates 8 cpus for them.
+- `workflow/scripts/bigK.py` (formerly `kmer_distances.py`) was rewritten (2026-08-31) to stream the count matrix in chunks and compute pairwise Bray-Curtis/cosine distances with vectorized numpy + joblib threads instead of a per-pair Python loop. It now exposes two subcommands: `subset` (hash-threshold or exact bottom-k row sampling) and `analyze` (column sums, distances, and optionally incidence spectra in the same pass). Results match the previous implementation to ~1e-15 (floating-point summation order only). The script accepts a `--threads` option; the calling rules pass `{threads}` and the default profile allocates 8 cpus for them.
