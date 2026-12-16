@@ -385,7 +385,9 @@ filter by itself cannot produce.)
    not correction of presence bias.
 3. **Count thresholds vs. errors.** Small-$c$ spectra are contaminated by
    sequencing errors surviving the count filter; fit and interpret from the
-   mid-$c$ tail (the count grid $\{1,2,5,10,30,100\}$ exposes the region).
+   mid-$c$ tail (the count grid is set by `SPECTRUM_COUNTS` in
+   `workflow/rules/kmc_nofilt.smk`; with the current setting $\{1\}$ only
+   the base spectrum is produced).
 4. **Small $N$.** $z$ from $N \le 4$ is not meaningful (the m-grid has too
    few points); the pipeline still writes their spectra, and notebook
    analyses filter accordingly. Bootstrap over individuals for CIs in

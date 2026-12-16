@@ -461,8 +461,8 @@ def run_analyze(input, prefix, threads, chunk_size, print_freq, kmer_column,
         cols_kept = range(0, ncols)
     print(f"Number of columns in the table: {ncols}")
 
-    spec_depth_grid = parse_grid(depth_grid, float) if depth_grid is not None else [0.0, 0.5, 1.0, 2.0, 5.0, 10.0]
-    spec_count_grid = parse_grid(count_grid, int) if count_grid is not None else [1, 2, 5, 10, 30, 100]
+    spec_depth_grid = parse_grid(depth_grid, float) if depth_grid is not None else [0.0, 0.5, 1.0, 2.0, 4.0]
+    spec_count_grid = parse_grid(count_grid, int) if count_grid is not None else [1]
     if spectrum:
         if genome_size is None:
             raise click.ClickException("--spectrum requires --genome-size.")
@@ -793,8 +793,8 @@ def subset(input, out_table, out_info, method, target, seed, calibrate_bytes,
 @click.option("--spectrum/--no-spectrum", default=False, help="Also accumulate k-mer incidence spectra during the distance pass (one read of the table).")
 @click.option("--spectrum-prefix", default=None, help="Output prefix for the spectrum files (required with --spectrum).")
 @click.option("--genome-size", type=float, default=None, help="Genome size G (assembly bp); depth standardization d is expressed in units of G (required with --spectrum).")
-@click.option("--depth-grid", default=None, help="Comma-separated depth standardization points in G-units (default: 0,0.5,1,2,5,10).")
-@click.option("--count-grid", default=None, help="Comma-separated count thresholds c for the c-thresholded incidence spectra (default: 1,2,5,10,30,100).")
+@click.option("--depth-grid", default=None, help="Comma-separated depth standardization points in G-units (default: 0,0.5,1,2,4).")
+@click.option("--count-grid", default=None, help="Comma-separated count thresholds c for the c-thresholded incidence spectra (default: 1).")
 @click.option("--base-count", type=click.IntRange(min=1), default=1, help="Count threshold that defines a k-mer as present for the base spectrum (the one used for k_total, rarefaction and the Ewens comparison). 1 means any count above zero.")
 @click.option("--seed", default=1, help="Seed for the binomial thinning draws in spectrum mode.")
 @click.option("--reader", "reader_kind", type=click.Choice(["pandas", "polars"]), default="pandas", help="Chunked parser for the count matrix. 'pandas' is the default and the recommended choice for essentially all tables. 'polars' is EXPERIMENTAL: it parses decompressed blocks with the polars package and only pays off on very wide tables (measured ~13%% faster at 1,190 columns, and slower on narrow ones), so use it only when benchmarking a wide table justifies it.")

@@ -196,8 +196,10 @@ rule subset_kmer_distances_nofilt:
 # The parser is config["kmer_reader"]: pandas by default; "polars" is
 # experimental (only ~13% faster on very wide tables and slower on narrow
 # ones), so keep pandas unless a benchmark on the specific table says otherwise.
-SPECTRUM_DEPTHS = [0, 0.5, 1, 2, 5, 10]
-SPECTRUM_COUNTS = [1, 2, 5, 10, 30, 100]
+SPECTRUM_DEPTHS = [0, 0.5, 1, 2, 4]
+# a single threshold (equal to SPECTRUM_BASE_COUNT) means only the base
+# spectra are written; no c-thresholded `_c<c>` incidence files
+SPECTRUM_COUNTS = [1]
 # Count threshold that defines "present" for the base spectrum (the one feeding
 # the union size, rarefaction and Ewens comparison). Kept in config so the
 # definition travels with the run; 1 means any count above zero.
