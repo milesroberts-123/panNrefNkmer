@@ -158,13 +158,13 @@ set-resources:
         cpus_per_task: 8
         slurm_partition: "savio3_xlmem"
         slurm_mem: "str(int(min(max(2*input.size_mb/1024, 16), 1000))) + 'G'"
-        # Two full passes over the table. The rate is calibrated from the
-        # measured ~65 MB/s decompressed parse throughput, expressed against
-        # compressed size (wide species parse slower per compressed MB, so the
-        # rate targets them): Fagus (714 GB) lands near 8,000 min, the median
-        # table (~28 GB) near 320 min against ~155 min actual. The old rate of
-        # 4 gave Fagus 357 min, i.e. a walltime kill at ~5% of the work.
-        runtime: "int(min(max(90*input.size_mb/(1024*threads), 240), 4320))"
+        # Two full passes over the table. Rate calibrated from the measured
+        # per-row cost of the first 8 full-table runs (us/row ~ 1.45 + 0.122*N,
+        # so wide species cost more per byte): the median table (~28 GB)
+        # books ~770 min against ~155 min actual. The 4320 cap is the 3-day
+        # savio_lowprio/savio_normal QoS MaxWall; the widest species (Fagus,
+        # E. melliodora, Setaria, Castanea) need more and still time out.
+        runtime: "int(min(max(220*input.size_mb/(1024*threads), 240), 4320))"
 # --- alignment / calling pipeline (jules_*) ---
     jules_bwa_index:
         # bwa index's own algorithm (bwtsw) is single-threaded, but savio4_htc
