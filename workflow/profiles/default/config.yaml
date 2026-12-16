@@ -164,7 +164,7 @@ set-resources:
         # rate targets them): Fagus (714 GB) lands near 8,000 min, the median
         # table (~28 GB) near 320 min against ~155 min actual. The old rate of
         # 4 gave Fagus 357 min, i.e. a walltime kill at ~5% of the work.
-        runtime: "int(min(max(90*input.size_mb/(1024*threads), 240), 10080))"
+        runtime: "int(min(max(90*input.size_mb/(1024*threads), 240), 4320))"
 # --- alignment / calling pipeline (jules_*) ---
     jules_bwa_index:
         # bwa index's own algorithm (bwtsw) is single-threaded, but savio4_htc
