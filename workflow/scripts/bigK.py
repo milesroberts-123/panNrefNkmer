@@ -210,9 +210,6 @@ def process_chunk(values, col_sums):
 # Spectrum helpers
 # ---------------------------------------------------------------------------
 
-M_GRID = (1, 2, 5, 10, 25, 50, 100, 150, 200)
-
-
 def parse_grid(text, cast):
     """Parse a comma-separated CLI grid like '0,0.5,1'."""
     values = [cast(v) for v in str(text).split(",") if v.strip()]
@@ -240,38 +237,32 @@ def fit_power_law(ms, us):
     return float(z), float(1 - resid.var() / lu.var())
 
 
-def rarefy_disjointprob(N, m_grid, h):
-    """Sampling-based rarefaction of an incidence histogram.
+def rarefy_full_disjointprob(N, h):
+    """Sampling-based rarefaction of an incidence histogram for every m <= N.
 
     h: array of length N+1, h[k] = number of k-mers present in exactly k
-    samples. Returns a list of (m, U(m)) where
+    samples. Returns an array U with U[m-1] = U(m), where
     U(m) = sum_k h[k] * (1 - C(N-m, k)/C(N, k)) is the expected number of
     distinct k-mers present in a uniformly random subset of m samples
     (Heck et al. 1975 sample-based rarefaction).
+
+    P_k(m) = C(N-m, k)/C(N, k) satisfies P_k(1) = (N-k)/N and
+    P_k(m+1) = P_k(m) * (N-m-k)/(N-m), so the whole curve is O(N^2).
     """
-    ks = np.arange(1, N + 1, dtype=float)
     hv = h[1:].astype(float)
-    points = []
-    seen = set()
-    for m in m_grid:
-        m = int(min(m, N))
-        if m in seen:
-            continue
-        seen.add(m)
-        valid = ks <= (N - m)
-        # P(disjoint) = prod_{t=0}^{m-1} (N-k-t)/(N-t), stable log form;
-        # k > N-m is impossible to miss, so those terms are exactly 1.
-        logp = np.zeros(len(ks))
-        with np.errstate(divide="ignore"):
-            for t in range(m):
-                logp[valid] += np.log((N - ks[valid] - t) / (N - t))
-        Pd = np.exp(logp)
-        Pd[~valid] = 0.0
-        points.append((m, float((hv * (1.0 - Pd)).sum())))
-    if len(seen) == 0 or max(int(min(m, N)) for m in m_grid) < N:
-        # endpoint: the full union (u(N) is the primary cross-species scalar)
-        points.append((N, float(hv.sum())))
-    return points
+    ks = np.arange(1, N + 1, dtype=float)
+    P = np.zeros(N, dtype=np.float64)
+    valid = ks <= (N - 1)
+    P[valid] = (N - ks[valid]) / N
+    U = np.empty(N, dtype=np.float64)
+    U[0] = float((hv * (1.0 - P)).sum())
+    for m in range(1, N):
+        new_valid = ks <= (N - (m + 1))
+        factor = (N - m - ks) / (N - m)
+        P[new_valid] *= factor[new_valid]
+        P[~new_valid] = 0.0
+        U[m] = float((hv * (1.0 - P)).sum())
+    return U
 
 
 def ewens_theta_from_total(N, k_total):
@@ -377,27 +368,28 @@ def spectrum_finalize(spectrum_out, hists, N, rows_seen, h0, depth, genome_size,
         raise ValueError("No k-mer is present in any sample; check the input table.")
 
     # rarefaction (empirical) + neutral Ewens comparison from the unthinned
-    # presence spectrum
-    U_points = rarefy_disjointprob(N, M_GRID, hists[fmt_num(0.0)])
-    U1 = U_points[0][1]
+    # presence spectrum, for every m = 1..N
+    U_emp = rarefy_full_disjointprob(N, hists[fmt_num(0.0)])
+    U1 = U_emp[0]
     if U1 <= 0:
         raise ValueError("U(1) is zero; all sample columns are empty?")
-    u_emp = [(m, U / U1) for m, U in U_points]
-    z_emp, r2_emp = fit_power_law([m for m, _ in u_emp if m >= 2], [u for m, u in u_emp if m >= 2])
+    u_emp = U_emp / U1
+    ms = np.arange(2, N + 1)
+    z_emp, r2_emp = fit_power_law(ms, u_emp[1:])
 
     theta = ewens_theta_from_total(N, k_total)
     theo_h = np.zeros(ks_max, dtype=np.float64)
     for i in range(1, N + 1):
         theo_h[i] = theta / i
-    theo_points = rarefy_disjointprob(N, M_GRID, theo_h)
-    theo1 = theo_points[0][1]
-    u_theo = [(m, U / theo1) for m, U in theo_points]
-    z_theo, r2_theo = fit_power_law([m for m, _ in u_theo if m >= 2], [u for m, u in u_theo if m >= 2])
+    U_theo = rarefy_full_disjointprob(N, theo_h)
+    theo1 = U_theo[0]
+    u_theo = U_theo / theo1
+    z_theo, r2_theo = fit_power_law(ms, u_theo[1:])
 
     rare_path = spectrum_out + "_rarefaction.txt"
     with open(rare_path, "w") as dst:
-        for (m, ue), (_, ut) in zip(u_emp, u_theo):
-            dst.write(f"{m},{ue},{ut}\n")
+        for m in range(1, N + 1):
+            dst.write(f"{m},{u_emp[m - 1]},{u_theo[m - 1]}\n")
     print(f"Wrote rarefaction and Ewens comparison curves to {rare_path}")
 
     info_path = spectrum_out + "_spectrum_info.txt"
@@ -415,8 +407,8 @@ def spectrum_finalize(spectrum_out, hists, N, rows_seen, h0, depth, genome_size,
         dst.write("theta " + str(theta) + "\n")
         dst.write("z_empirical " + str(z_emp) + "\n")
         dst.write("z_empirical_r2 " + str(r2_emp) + "\n")
-        dst.write("u_empirical_last " + str(u_emp[-1][1]) + "\n")
-        dst.write("u_empirical_last_m " + str(u_emp[-1][0]) + "\n")
+        dst.write("u_empirical_last " + str(u_emp[-1]) + "\n")
+        dst.write("u_empirical_last_m " + str(N) + "\n")
         dst.write("z_theoretical " + str(z_theo) + "\n")
         dst.write("z_theoretical_r2 " + str(r2_theo) + "\n")
         dst.write("chunk_size " + str(chunk_size) + "\n")

@@ -183,8 +183,7 @@ no per-k-mer parameters appear.
 Sanity checks (all hold on the full table by the identities in §1 and §3.1):
 
 - $U(1) = \sum_k h(k)\, k / N$ = the average per-sample k-mer load $S$.
-- $U(N) = \sum_{k\ge 1} h(k) = K$ = the full union (the m-grid always
-  includes this endpoint).
+- $U(N) = \sum_{k\ge 1} h(k) = K$ = the full union.
 - k-mers present in every sample ($k = N$) contribute the constant
   $h(N)$ — the flat baseline; all *growth* of the curve is diversity.
 - Monotonically increasing in $m$.
@@ -328,7 +327,8 @@ over a fixed fitted range its exponent $z_{\text{theo}}$ is a known
 benchmark.
 
 Both curves are written side by side (`{prefix}_rarefaction.txt`:
-`m, u_emp, u_theo`). This is the same construction as the `mar` package's
+`m, u_emp, u_theo`, for every $m = 1 \ldots N$). The $z$ fits use all
+$m \ge 2$ (the full curve, not a sub-grid). This is the same construction as the `mar` package's
 theoretical mutations-area curve (`MARtheory` on an incidence spectrum),
 computed independently of that package's pipeline.
 
@@ -359,7 +359,7 @@ All under `results/nofilt/spectrum/` (written by rule `kmer_distances_nofilt`):
 |---|---|
 | `{sp}_incidence_d{d}.txt` | $h(k)$ after depth-$d$ thinning; rows `k,h(k)`, $k \ge 1$ |
 | `{sp}_incidence_d{d}_c{c}.txt` | $h_c(k)$ (count $\ge c$ after thinning) |
-| `{sp}_rarefaction.txt` | rows `m, u_emp(m), u_theo(m)` |
+| `{sp}_rarefaction.txt` | rows `m, u_emp(m), u_theo(m)` for every $m = 1 \ldots N$ |
 | `{sp}_spectrum_info.txt` | key-value summary: $N$, rows ($K$), $G$, `h0_frac`, $\hat\theta$, $z_{\text{emp}}/z_{\text{theo}}$ with $R^2$, per-sample depths, grids, seed |
 
 (QA note: on the full union table $h(0) = 0$ structurally, so `h0_frac`
@@ -388,7 +388,7 @@ filter by itself cannot produce.)
    mid-$c$ tail (the count grid is set by `SPECTRUM_COUNTS` in
    `workflow/rules/kmc_nofilt.smk`; with the current setting $\{1\}$ only
    the base spectrum is produced).
-4. **Small $N$.** $z$ from $N \le 4$ is not meaningful (the m-grid has too
+4. **Small $N$.** $z$ from $N \le 4$ is not meaningful (the fit has too
    few points); the pipeline still writes their spectra, and notebook
    analyses filter accordingly. Bootstrap over individuals for CIs in
    downstream use.
