@@ -15,6 +15,23 @@ ANGSD_MIN_COV = 4
 # single normal individual; fail fast instead of burning a 48 h allocation.
 ANGSD_MAX_COV = 250
 
+# Memory needed does NOT scale smoothly with genome size or depth: Cornus_kousa (780 Mb, 19.6x) used
+# under 1 GB RSS after 22h, while Cymbidium_tracyanum (3.79 Gb, only 48.9x -- so a modest -setMaxDepth)
+# OOM-killed at 128G, and Gossypium_ekmanianum OOM-killed at 64G. A flat mem_mb for all 23 samples either
+# wastes memory on everyone else or still isn't enough for these two. Give the known giants a high
+# override (close to a savio4_htc node's ~257G total) and everyone else the standalone script's
+# original 64G, which worked broadly before. If a new sample OOMs, add its Run ID here rather than
+# raising the default for everyone.
+ANGSD_HIGH_MEM_SAMPLES = {
+    "SRR30285914",   # Cymbidium_tracyanum, 3.79 Gb genome -- OOM'd at 128G
+    "SAMN19790799",  # Gossypium_ekmanianum -- OOM'd at 64G
+}
+
+
+def jules_angsd_mem_mb(wildcards):
+    return 220000 if wildcards.srr in ANGSD_HIGH_MEM_SAMPLES else 64000
+
+
 rule jules_angsd_het:
     input:
         ref=expand(
@@ -35,9 +52,12 @@ rule jules_angsd_het:
     conda:
         "../envs/angsd.yaml"
     threads: 4
-    # Caps how many of these run at once (angsd_slots pool in profiles/default/config.yaml)
     resources:
-        angsd_slots=1
+        # Caps how many of these run at once (angsd_slots pool in profiles/default/config.yaml).
+        angsd_slots=1,
+        # NOTE: nothing in profiles/default/config.yaml's set-resources overrides mem_mb for this
+        # rule -- a profile override would take precedence over this lambda and defeat it.
+        mem_mb=jules_angsd_mem_mb
     params:
         min_cov=ANGSD_MIN_COV,
         max_cov=ANGSD_MAX_COV

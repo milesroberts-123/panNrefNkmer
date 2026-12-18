@@ -330,14 +330,12 @@ set-resources:
         mem_mb: 16000
 
     jules_angsd_het:
-        # ANGSD -P 4 with a 4-core allocation. The standalone array job used 64G, which OOM-killed on
-        # SAMN19790799 (Gossypium_ekmanianum) after ~2h (sacct: FAILED, ReqMem=62.50G) -- doCounts'
-        # per-site depth arrays scale with -setMaxDepth (3x this sample's own average depth), so a
-        # large genome and/or a deep sample needs more than the original script ever gave it. Raised
-        # to 128G; if a sample still OOMs, check its coverage and genome size before raising further.
+        # ANGSD -P 4 with a 4-core allocation. mem_mb is intentionally NOT set here: it's a per-sample
+        # lambda (jules_angsd_mem_mb) in rules/jules_angsd.smk, because memory need does not scale
+        # smoothly with genome size -- Cornus_kousa (780 Mb) used under 1G RSS while Cymbidium_tracyanum
+        # (3.79 Gb) OOM'd at 128G. A profile-level mem_mb here would override that lambda and defeat it.
         cpus_per_task: 4
         runtime: "2880m"
-        mem_mb: 128000
 
 # parallelization with threads needs to be defined separately:
 # threads and cpus_per_task are supposed to be synonymous for this plugin, but for some reason I need to specify them separately
